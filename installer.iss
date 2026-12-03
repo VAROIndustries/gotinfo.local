@@ -1,6 +1,6 @@
 ; gotinfo.local installer (Inno Setup 6). Build with: python build.py
 #define AppName "gotinfo.local"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppExeName "gotinfo.exe"
 #define DistDir "dist\gotinfo"
 
@@ -25,7 +25,7 @@ ChangesEnvironment=yes
 UninstallDisplayIcon={app}\{#AppExeName}
 
 [Tasks]
-Name: "addpath"; Description: "Add to PATH (run ""gotinfo"" from any terminal)"; GroupDescription: "System:"
+Name: "addpath"; Description: "Add to PATH (run ""gotinfo"" and ""gotsys"" from any terminal)"; GroupDescription: "System:"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -33,6 +33,7 @@ Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{group}\gotsys (system monitor)"; Filename: "{app}\gotsys.exe"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 

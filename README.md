@@ -38,6 +38,19 @@ python gotinfo.py
 | `r` | Reset totals |
 | `q` | Quit |
 
+## gotsys: whole-system monitor
+`gotsys` (or `python gotsys.py`) shows 2-minute sparklines for CPU, RAM, each GPU, disk read/write and network down/up. It also shows a status line (uptime, swap, process count, battery) and a process table with CPU, private memory, I/O rate, threads and handles. No admin is needed: process stats come from one `NtQuerySystemInformation` call.
+
+Every GPU gets its own graph, integrated (Intel/AMD) and discrete. `gpuwin.py` finds adapters through DXGI and reads the same GPU Engine and GPU Adapter Memory counters as Task Manager. NVIDIA cards also show temperature and power from `nvidia-smi`. A machine with one GPU also gets a VRAM graph.
+
+| Key | Action |
+|---|---|
+| `s` | Cycle sort: CPU, Mem, I/O |
+| `k` | Show/hide per-core CPU |
+| `q` | Quit |
+
+Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test with `python gotsys.py --selftest` and `python test_gotsys.py`.
+
 ## Test
 ```
 python gotinfo.py --selftest
