@@ -23,7 +23,7 @@ from textual.containers import Grid, Vertical
 from textual.widgets import DataTable, Footer, Sparkline, Static
 
 import gpuwin
-from gotinfo import GotInfo, fmt_bytes, fmt_rate
+from gotinfo import GotInfo, Ledger, NetTrace, fmt_bytes, fmt_rate, is_admin, pname, rates
 
 REFRESH = 1.0
 HISTORY = 120
@@ -220,9 +220,14 @@ CSS = """
 #sp-nu > .sparkline--max-color { color: $warning; }
 #cores { height: auto; padding: 0 1; }
 DataTable { height: 1fr; }
+/* v cycles to "none": graphs take the whole screen */
+.graphs-only #graphs { height: 1fr; }
+.graphs-only .cell { height: 1fr; }
+.graphs-only .cell Sparkline { height: 1fr; }
 """
 
-SORTS = ["CPU", "Mem", "I/O"]
+SORTS = {"procs": ["CPU", "Mem", "I/O"], "net": ["↓/s", "↑/s", "↓ total", "↑ total"]}
+VIEWS = ["procs", "net", "none"]
 
 
 class GotSys(App):
@@ -230,6 +235,7 @@ class GotSys(App):
     CSS = CSS
     BINDINGS = [
         Binding("s", "sort", "Sort"),
+        Binding("v", "view", "Processes/Network/Graphs"),
         Binding("k", "cores", "Per-core"),
         Binding("q", "quit", "Quit"),
     ]
@@ -247,6 +253,14 @@ class GotSys(App):
                        + (["vram"] if len(self.gpus) == 1 else []) + ["dr", "dw", "nd", "nu"])
         self.hist = {k: [0.0] * HISTORY for k in self.graphs}
         self.sort = 0
+        self.view = "procs"
+        # Per-process network bytes come from ETW, admin only; otherwise the Network view shows connection counts.
+        self.ledger = Ledger()
+        self.trace = NetTrace(self.ledger)
+        # ponytail: started on first switch to Network, not at launch, so gotsys alone never takes over
+        # the ETW session a running gotinfo owns (same session name). Both in Network view: last one wins.
+        self.traced = None
+        self.net_tot: dict = {}
         self.show_cores = False
         self.ncpu = psutil.cpu_count() or 1
         self.prev_t = time.monotonic()
@@ -267,16 +281,21 @@ class GotSys(App):
                     yield Sparkline([], id=f"sp-{key}", summary_function=_summary, classes="gpu" if key[0] == "g" else "")
         yield Static(id="cores")
         yield DataTable(id="tprocs", cursor_type="row", zebra_stripes=True)
+        yield DataTable(id="tnet", cursor_type="row", zebra_stripes=True)
         yield Footer()
 
     def on_mount(self):
         self.query_one("#tprocs", DataTable).add_columns("PID", "Process", "CPU", "Mem", "I/O read/s", "I/O write/s", "Threads", "Handles")
+        self.query_one("#tnet", DataTable).add_columns("PID", "Process", "↓/s", "↑/s", "↓ total", "↑ total", "Conns")
+        self.query_one("#tnet").display = False
         self.query_one("#cores").display = False
         self.query_one("#graphs").styles.grid_size_columns = (len(self.graphs) + 1) // 2
         self.tick()
         self.set_interval(REFRESH, self.tick)
 
     def on_unmount(self):
+        if self.traced:
+            self.trace.stop()
         if self.gpu:
             self.gpu.stop()
         if self.pdh:
@@ -337,7 +356,8 @@ class GotSys(App):
         self.query_one("#status", Static).update("   ".join(bits))
         if self.show_cores:
             self.query_one("#cores", Static).update("  ".join(f"[dim]{i:>2}[/] {c:3.0f}%" for i, c in enumerate(cores)))
-        self.fill_procs(snap, dt)
+        self.fill_procs(snap, dt)  # always: keeps proc_prev fresh so CPU % is right when switching back
+        self.fill_net(dt)
 
     def fill_procs(self, snap: dict, dt: float):
         rows = []
@@ -348,16 +368,52 @@ class GotSys(App):
             pc, pr, pw = self.proc_prev.get((pid, name), (cpu_t, rd, wr))
             cpu = 100 * (cpu_t - pc) / (dt * 1e7 * self.ncpu)  # 100 ns units; % of whole machine, like Task Manager
             rr, rw = (rd - pr) / dt, (wr - pw) / dt
-            key = -[cpu, mem, rr + rw][self.sort]
+            key = -[cpu, mem, rr + rw][self.sort % 3]
             rows.append((key, pid, [str(pid), name, f"{cpu:.1f}%" if cpu >= 0.05 else "", fmt_bytes(mem),
                                     fmt_rate(rr), fmt_rate(rw), str(threads), str(handles)]))
         self.proc_prev = {(pid, v[0]): (v[1], v[3], v[4]) for pid, v in snap.items()}
         rows.sort(key=lambda r: (r[0], r[2][1].lower()))
         GotInfo.refill(self.query_one("#tprocs", DataTable), [(str(pid), cells) for _, pid, cells in rows])
 
+    def fill_net(self, dt: float):
+        tot, _ = self.ledger.snapshot()
+        rate, self.net_tot = rates(tot, self.net_tot, dt), tot
+        if self.view != "net":  # net_connections is the costly part; skip it while hidden
+            return
+        nconn: dict = {}
+        try:
+            for c in psutil.net_connections("inet"):
+                if c.pid:
+                    nconn[c.pid] = nconn.get(c.pid, 0) + 1
+        except psutil.AccessDenied:
+            pass
+        rows = []
+        for pid in set(tot) | set(nconn):
+            t, r = tot.get(pid, (0, 0)), rate.get(pid, (0, 0))
+            key = -[r[0], r[1], t[0], t[1]][self.sort % 4]
+            rows.append((key, pid, [str(pid), pname(pid), fmt_rate(r[0]), fmt_rate(r[1]),
+                                    fmt_bytes(t[0]), fmt_bytes(t[1]), str(nconn.get(pid, ""))]))
+        rows.sort(key=lambda r: (r[0], r[2][1].lower()))
+        GotInfo.refill(self.query_one("#tnet", DataTable), [(str(pid), cells) for _, pid, cells in rows])
+
     def action_sort(self):
-        self.sort = (self.sort + 1) % len(SORTS)
-        self.notify(f"Sort: {SORTS[self.sort]}", timeout=1.5)
+        if self.view == "none":
+            return
+        names = SORTS[self.view]
+        self.sort = (self.sort % len(names) + 1) % len(names)
+        self.notify(f"Sort: {names[self.sort]}", timeout=1.5)
+
+    def action_view(self):
+        self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
+        self.sort = 0
+        self.query_one("#tprocs").display = self.view == "procs"
+        self.query_one("#tnet").display = self.view == "net"
+        if self.view == "net" and self.traced is None:
+            self.traced = is_admin() and self.trace.start()
+        self.screen.set_class(self.view == "none", "graphs-only")
+        note = "" if self.traced or self.view != "net" else " (connections only: run as admin for bytes)"
+        self.notify(f"View: {dict(procs='Processes', net='Network', none='Graphs only')[self.view]}{note}", timeout=2)
+        self.tick()
 
     def action_cores(self):
         self.show_cores = not self.show_cores

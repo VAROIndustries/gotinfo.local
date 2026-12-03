@@ -45,7 +45,8 @@ Every GPU gets its own graph, integrated (Intel/AMD) and discrete. `gpuwin.py` f
 
 | Key | Action |
 |---|---|
-| `s` | Cycle sort: CPU, Mem, I/O |
+| `v` | Cycle bottom panel: Processes, Network (per-process bytes need admin), none (graphs fill the screen) |
+| `s` | Cycle sort: CPU, Mem, I/O (Network: ↓/s, ↑/s, ↓ total, ↑ total) |
 | `k` | Show/hide per-core CPU |
 | `q` | Quit |
 

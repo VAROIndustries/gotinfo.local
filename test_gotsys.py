@@ -23,6 +23,19 @@ async def main():
             await pilot.press(k)
         await pilot.pause(1.2)
         assert app.query_one("#cores").display
+        h0 = app.query_one("#sp-cpu").size.height
+        await pilot.press("v")  # -> Network
+        await pilot.pause(1.2)
+        assert app.query_one("#tnet").display and not app.query_one("#tprocs").display
+        assert app.query_one("#tnet").row_count > 0, "network view empty"
+        await pilot.press("v")  # -> graphs only
+        await pilot.pause(0.5)
+        assert not app.query_one("#tnet").display and not app.query_one("#tprocs").display
+        h1 = app.query_one("#sp-cpu").size.height
+        assert h1 > h0 * 2, (h0, h1)
+        await pilot.press("v")  # -> back to processes
+        await pilot.pause(0.5)
+        assert app.query_one("#tprocs").display and app.query_one("#sp-cpu").size.height == h0
         if len(sys.argv) > 1:
             app.save_screenshot(filename=sys.argv[1])
         print(f"smoke ok: {t.row_count} procs, tick {ms:.0f} ms, gpu={app.gpu.latest or app.gpu.error}")
