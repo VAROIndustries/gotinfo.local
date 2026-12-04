@@ -52,6 +52,24 @@ Every GPU gets its own graph, integrated (Intel/AMD) and discrete. `gpuwin.py` f
 
 Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test with `python gotsys.py --selftest` and `python test_gotsys.py`.
 
+## gothack: hacker-movie mode
+`gothack` (or `python gothack.py`) shows the same live data as `gotinfo`, styled as the monitor from a hacker movie. It opens with a boot sequence built from real facts about your machine (interfaces, privilege level, ETW hook, socket count), then shows a phosphor-green NETSEC TERMINAL:
+- **Intercept log**: real connections and listeners as they open (`+`) and close (`×`), with reverse DNS
+- **Target lock**: the process using the most bandwidth right now, with its rates, links and remote hosts
+- **Data rain**: a column of falling hex that speeds up and slows down with your actual throughput
+- **System vitals**: the same CPU, RAM, per-GPU (iGPU and discrete, with NVIDIA temperature and power), disk read/write and network graphs as `gotsys`, across the top
+- Process details open as a **subject dossier**
+
+| Key / flag | Action |
+|---|---|
+| `t` | Cycle colour scheme: phosphor green, amber, ice |
+| `v` | Hide/show the system vitals graphs |
+| any key | Skip the boot sequence |
+| `--no-boot` | Start without the boot sequence |
+| `--theme amber` | Start in a given scheme (`phosphor`, `amber`, `ice`) |
+
+All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `r`, `q`) work the same way. Test with `python gothack.py --selftest` and `python test_gothack.py`.
+
 ## Test
 ```
 python gotinfo.py --selftest
