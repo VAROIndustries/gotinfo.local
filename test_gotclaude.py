@@ -1,0 +1,32 @@
+"""Headless smoke test for gotclaude: live usage fetch renders, waiting table fills, themes cycle. Run: python test_gotclaude.py"""
+import asyncio
+import gotclaude
+
+
+async def main():
+    gotclaude._selftest()
+    app = gotclaude.GotClaude()
+    async with app.run_test(size=(140, 40)) as pilot:
+        for _ in range(30):  # live fetch runs in a worker thread
+            await pilot.pause(0.5)
+            if app.usage or app.usage_err:
+                break
+        assert app.usage and not app.usage_err, app.usage_err
+        assert "5H SESSION" in str(app.query_one("#limits").render())
+        assert app.query_one("#waiting").border_title.startswith("WAITING ON YOU")
+        hits = []
+        gotclaude.focus_session = lambda s: hits.append(s["sessionId"]) or "window"  # don't steal focus in tests
+        app.sessions = {"x": {"sessionId": "x", "pid": 1, "name": "fake", "status": "idle", "_wait": 5}}
+        t = app.query_one("#waiting")
+        t.clear(); t.add_row("5s", "fake", "idle", "", "", key="x")
+        t.focus(); await pilot.press("enter"); await pilot.pause(0.2)
+        await pilot.click("#waiting", offset=(4, 2)); await pilot.pause(0.2)
+        assert hits == ["x", "x"], hits
+        for _ in range(len(gotclaude.ORDER)):
+            await pilot.press("t")
+        assert app.scheme == "phosphor"
+        app.save_screenshot("gotclaude.svg", path=".")
+    print("gotclaude ok")
+
+
+asyncio.run(main())

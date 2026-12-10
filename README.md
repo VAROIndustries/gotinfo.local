@@ -62,13 +62,23 @@ Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test
 
 | Key / flag | Action |
 |---|---|
-| `t` | Cycle colour scheme: phosphor green, amber, ice |
+| `t` or click **Theme** | Cycle theme: phosphor green, amber, ice, cyberpunk, 2077 |
 | `v` | Hide/show the system vitals graphs |
 | any key | Skip the boot sequence |
 | `--no-boot` | Start without the boot sequence |
-| `--theme amber` | Start in a given scheme (`phosphor`, `amber`, `ice`) |
+| `--theme amber` | Start in a given theme (`phosphor`, `amber`, `ice`, `cyberpunk`, `2077`) |
 
 All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `r`, `q`) work the same way. Test with `python gothack.py --selftest` and `python test_gothack.py`.
+
+## gotclaude: Claude plan status
+`gotclaude` (or `python gotclaude.py`) shows your Claude plan status in the gothack terminal style. It reads Claude Code's login (`~/.claude/.credentials.json`) and polls the usage endpoint every 60 seconds:
+- **Plan limits**: 5-hour session, weekly all models, weekly Fable, and any new scoped limit (for example Duet) as soon as the endpoint reports it, each with its reset countdown
+- **Usage credits**: spent / monthly cap
+- **API**: month-to-date API spend, when `ANTHROPIC_ADMIN_KEY` holds an Anthropic Admin API key
+- **1W split**: share of the weekly window per surface (Claude Code, Chats, Cowork, and new ones as they appear)
+- **Waiting on you**: running Claude Code sessions that are idle, longest wait first. Click a row or press `Enter` to bring its terminal window to the front. A session with no local window (Claude Desktop, remote) opens on claude.ai/code instead.
+
+Keys: `w` open the selected session on claude.ai/code, `t` theme, `r` refresh now, `q` quit. `--theme amber` starts in a given theme. Test with `python gotclaude.py --selftest` and `python test_gotclaude.py`.
 
 ## Test
 ```

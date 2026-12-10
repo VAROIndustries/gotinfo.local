@@ -8,8 +8,8 @@ GPU / disk / network graphs across the top.
 
   python gothack.py              boot sequence, then the terminal
   python gothack.py --no-boot    straight in
-  python gothack.py --theme amber|ice|phosphor
-Keys: same as gotinfo (1/2/s/c/Enter/a/r/q) plus t = cycle colour scheme, v = hide/show vitals.
+  python gothack.py --theme amber|ice|cyberpunk|2077|phosphor
+Keys: same as gotinfo (1/2/s/c/Enter/a/r/q) plus t = cycle theme (or click Theme in the footer), v = hide/show vitals.
 """
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ PALETTES = {
     "phosphor": dict(fg="#00ff41", dim="#008f11", hot="#d4ffd9", warn="#ffb000", bad="#ff2a2a", bg="#000000", panel="#001a06"),
     "amber":    dict(fg="#ffb000", dim="#8a5a00", hot="#fff0c0", warn="#ff6a00", bad="#ff2a2a", bg="#0a0600", panel="#1a1000"),
     "ice":      dict(fg="#00e5ff", dim="#00708a", hot="#e0fbff", warn="#ff00aa", bad="#ff2a2a", bg="#00060a", panel="#001820"),
+    "cyberpunk": dict(fg="#ff2a6d", dim="#05d9e8", hot="#d1f7ff", warn="#fcee0a", bad="#ff003c", bg="#01012b", panel="#120a3a"),
+    "2077":     dict(fg="#fcee0a", dim="#02d7f2", hot="#fffbc2", warn="#ff003c", bad="#ff2a6d", bg="#050505", panel="#1f1d00"),
 }
 ORDER = list(PALETTES)
 
@@ -53,6 +55,8 @@ LOGO = r"""
 ╚██████╔╝╚██████╔╝   ██║   ██║██║ ╚████║██║     ╚██████╔╝
  ╚═════╝  ╚═════╝    ╚═╝   ╚═╝╚═╝  ╚═══╝╚═╝      ╚═════╝
 """.strip("\n")
+
+RESTART_EVERY = 20 * 60  # seconds; long runs bloat (ledger, closed-port rows, caches) and slow down
 
 GLYPHS = "0123456789ABCDEF"
 GLITCH = "▓▒░#%&@$"
@@ -263,11 +267,14 @@ Toast { background: $panel; color: $foreground; border-left: tall $primary; }
 class GotHack(GotInfo):
     TITLE = "gothack"
     CSS = CSS
-    BINDINGS = GotInfo.BINDINGS + [Binding("t", "scheme", "Colour"), Binding("v", "vitals", "Vitals")]
+    BINDINGS = GotInfo.BINDINGS + [Binding("t", "scheme", "Theme"), Binding("v", "vitals", "Vitals")]
 
-    def __init__(self, boot: bool = True, scheme: str = "phosphor"):
+    def __init__(self, boot: bool = True, scheme: str = "phosphor", prefs: dict | None = None):
         super().__init__()
         self.boot, self.scheme = boot, scheme if scheme in PALETTES else "phosphor"
+        self.prefs = prefs or {}
+        self.sort = self.prefs.get("sort", 0)
+        self.hide_closed = self.prefs.get("hide_closed", False)
         self.t0 = time.monotonic()
         self.host = platform.node().upper() or "LOCALHOST"
         self.ip = local_ip()
@@ -284,7 +291,7 @@ class GotHack(GotInfo):
         except OSError:
             self.pdh = None
         self.smi = GpuReader() if any(a["vendor"] == "NVIDIA" for a in self.gpus) else None
-        self.vitals = (["cpu", "ram"] + [f"g{i}" for i in range(len(self.gpus))]
+        self.vitals = (["ram", "cpu"] + [f"g{i}" for i in range(len(self.gpus))]
                        + (["vram"] if len(self.gpus) == 1 else []) + ["dr", "dw", "nd", "nu"])
         self.vhist = {k: [0.0] * gotinfo.HISTORY for k in self.vitals}
         self.disk_prev = psutil.disk_io_counters()
@@ -327,8 +334,12 @@ class GotHack(GotInfo):
         self.query_one("#intercept").border_title = "INTERCEPT LOG"
         self.query_one("#tprocs", DataTable).add_columns("PID", "PROCESS", "▼/S", "▲/S", "▼ Σ", "▲ Σ", "LINKS")
         self.query_one("#tports", DataTable).add_columns("PROTO", "LOCAL", "STATE", "PID", "PROCESS", "▼/S", "▲/S", "▼ Σ", "▲ Σ")
+        self.query_one("#vitals").display = self.prefs.get("vitals", True)
+        if self.prefs.get("tab"):
+            self.action_tab(self.prefs["tab"])
         self.tick()
         self.set_interval(gotinfo.REFRESH, self.tick)
+        self.set_timer(RESTART_EVERY, self.restart)
         if self.boot:
             self.push_screen(BootScreen(self.boot_lines()))
 
@@ -489,14 +500,14 @@ class GotHack(GotInfo):
             log.write(f"{stamp} [{pal['dim']}]×{len(gone) - 5} MORE DROPPED[/]")
 
     @staticmethod
-    def link_line(stamp, mark, k, c, colour) -> str:
+    def link_line(stamp, mark, k, c, color) -> str:
         pid, proto, lport, rip, rport = k
         name = pname(pid)[:14]
         if not rip:
-            return f"{stamp} [{colour}]{mark} LISTEN {proto} :{lport:<5} {name}[/]"
+            return f"{stamp} [{color}]{mark} LISTEN {proto} :{lport:<5} {name}[/]"
         host = rdns(rip)
         where = host if host and host != "-" else rip
-        return f"{stamp} [{colour}]{mark} {proto} {name:<14} → {where[:30]}:{rport}[/]"
+        return f"{stamp} [{color}]{mark} {proto} {name:<14} → {where[:30]}:{rport}[/]"
 
     # ── actions ──
     def action_detail(self):
@@ -511,12 +522,18 @@ class GotHack(GotInfo):
     def action_scheme(self):
         self.scheme = ORDER[(ORDER.index(self.scheme) + 1) % len(ORDER)]
         self.theme = f"gothack-{self.scheme}"
-        self.notify(f"Colour scheme: {self.scheme}", timeout=1.5)
+        self.notify(f"Theme: {self.scheme}", timeout=1.5)
         self.tick()
 
     def action_vitals(self):
         v = self.query_one("#vitals")
         v.display = not v.display
+
+    def restart(self):
+        """Exit with the current preferences; main() relaunches a fresh app with them."""
+        self.exit({"scheme": self.scheme, "sort": self.sort, "hide_closed": self.hide_closed,
+                   "vitals": bool(self.query_one("#vitals").display),
+                   "tab": self.query_one(TabbedContent).active})
 
     def on_unmount(self):  # GotInfo.on_unmount (stop ETW) also runs
         if self.smi:
@@ -548,7 +565,15 @@ def main():
     if "--theme" in sys.argv:
         i = sys.argv.index("--theme")
         scheme = sys.argv[i + 1] if i + 1 < len(sys.argv) else scheme
-    GotHack(boot="--no-boot" not in sys.argv, scheme=scheme).run()
+    boot, prefs = "--no-boot" not in sys.argv, None
+    while True:
+        prefs = GotHack(boot=boot, scheme=(prefs or {}).get("scheme", scheme), prefs=prefs).run()
+        if not prefs:  # q / admin relaunch return None; only restart() returns prefs
+            return
+        boot = False
+        gotinfo._rdns.clear()  # module caches outlive the app; drop them too
+        gotinfo._names.clear()
+        gotinfo._names.update({0: "Idle", 4: "System"})
 
 
 if __name__ == "__main__":

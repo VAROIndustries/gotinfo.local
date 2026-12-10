@@ -25,12 +25,29 @@ async def main():
             await pilot.press("enter")
             await pilot.pause(0.3)
             assert len(app.screen_stack) == depth, key
-        for _ in range(3):
+        for _ in range(len(gothack.ORDER)):
             await pilot.press("t")
         assert app.scheme == "phosphor"
         await pilot.press("v")
         assert not app.query_one("#vitals").display
         await pilot.press("v")
         print(f"gothack smoke ok: vitals={app.vitals} gpu={gpu} traced={app.traced}")
+
+    # Restart carries preferences into the next app.
+    app = gothack.GotHack(boot=False)
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause(0.5)
+        for key in ("t", "s", "c", "v", "2"):
+            await pilot.press(key)
+        app.restart()
+    prefs = app.return_value
+    assert prefs == {"scheme": "amber", "sort": 1, "hide_closed": True, "vitals": False, "tab": "ports"}, prefs
+    app = gothack.GotHack(boot=False, scheme=prefs["scheme"], prefs=prefs)
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause(0.5)
+        assert (app.scheme, app.sort, app.hide_closed) == ("amber", 1, True)
+        assert not app.query_one("#vitals").display
+        assert app.query_one(gothack.TabbedContent).active == "ports"
+    print("gothack restart ok")
 
 asyncio.run(main())

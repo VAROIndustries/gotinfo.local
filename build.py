@@ -1,4 +1,4 @@
-"""Build dist/gotinfo/{gotinfo,gotsys,gothack}.exe (PyInstaller) then installer_output/*.exe (Inno Setup 6)."""
+"""Build dist/gotinfo/{gotinfo,gotsys,gothack,gotclaude}.exe (PyInstaller) then installer_output/*.exe (Inno Setup 6)."""
 import shutil
 import subprocess
 import sys
@@ -13,6 +13,7 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "gotinfo.spec", "--noconfir
 subprocess.run([str(ROOT / "dist" / "gotinfo" / "gotinfo.exe"), "--selftest"], check=True)
 subprocess.run([str(ROOT / "dist" / "gotinfo" / "gotsys.exe"), "--selftest"], check=True)
 subprocess.run([str(ROOT / "dist" / "gotinfo" / "gothack.exe"), "--selftest"], check=True)
+subprocess.run([str(ROOT / "dist" / "gotinfo" / "gotclaude.exe"), "--selftest"], check=True)
 iscc = next((p for p in ISCC if p.exists()), None)
 if not iscc:
     sys.exit("Inno Setup 6 not found; exe is in dist/gotinfo/")
