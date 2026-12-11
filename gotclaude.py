@@ -332,32 +332,48 @@ class GotClaude(App):
 
     def render_usage(self):
         p, d, now = PALETTES[self.scheme], self.usage or {}, datetime.now(timezone.utc)
-        w = max(10, self.query_one("#limits").size.width - 30)
+        cw = self.query_one("#limits").content_size.width
+        narrow = cw < 48  # ponytail: below this the one-line layout wraps, so stack label / bar / detail
         rows = []
         for label, pct, reset in limits(d):
-            rows.append(f"[bold]{label:<18}[/] [{self.color(pct)}]{bar(pct, w)} {pct:5.1f}%[/]\n"
-                        f"{'':<18} [{p['dim']}]{fmt_reset(reset, now)}[/]")
+            if narrow:
+                rows.append(f"[bold]{label}[/]\n[{self.color(pct)}]{bar(pct, max(10, cw))}[/]\n"
+                            f"[{self.color(pct)}]{pct:.1f}% used[/]  [{p['dim']}]{fmt_reset(reset, now)}[/]")
+            else:
+                rows.append(f"[bold]{label:<18}[/] [{self.color(pct)}]{bar(pct, max(10, cw - 26))} {pct:5.1f}%[/]\n"
+                            f"{'':<18} [{p['dim']}]{fmt_reset(reset, now)}[/]")
         self.query_one("#limits", Static).update("\n".join(rows) or "[dim]waiting for first fetch...[/]")
 
+        sw = self.query_one("#side").content_size.width
+        narrow = sw < 48
+        sep = "\n" if narrow else "  "
         side = []
         c = credits(d)
         if c:
             pct = c[0] / c[1] * 100 if c[1] else 0
-            side.append(f"[bold]USAGE CREDITS[/]  [{self.color(pct)}]${c[0]:,.2f} / ${c[1]:,.2f}  {bar(pct, 12)}[/]")
+            side.append(f"[bold]USAGE CREDITS[/]{sep}[{self.color(pct)}]${c[0]:,.2f} / ${c[1]:,.2f}"
+                        f"{sep}{bar(pct, max(10, sw) if narrow else 12)}[/]")
         else:
             side.append("[bold]USAGE CREDITS[/]  off")
         api = ("[dim]set ANTHROPIC_ADMIN_KEY[/]" if self.api is None
                else f"[{p['bad']}]{self.api}[/]" if isinstance(self.api, str) else f"${self.api:,.2f} this month")
         if not self.settings.get("hide_api"):
-            side.append(f"[bold]API[/]            {api}")
+            side.append(f"[bold]API[/]{sep if narrow else '            '}{api}")
         rows = (d.get("seven_day_breakdown") or {}).get("rows") or []
         if rows:
             side.append("")
             for r in rows:
-                side.append(f"{r['display_name']:<14} {bar(r['percent'], 12)} {r['percent']:3d}%"
-                            f" [{p['dim']}]({r['percent_of_limit']}% of limit)[/]")
+                if narrow:
+                    side.append(f"{r['display_name']}\n{bar(r['percent'], max(10, sw))}\n"
+                                f"{r['percent']}% used  [{p['dim']}]{r['percent_of_limit']}% of limit[/]")
+                else:
+                    side.append(f"{r['display_name']:<14} {bar(r['percent'], 12)} {r['percent']:3d}%"
+                                f" [{p['dim']}]({r['percent_of_limit']}% of limit)[/]")
         self.query_one("#side", Static).update("\n".join(side))
         self.render_status()
+
+    def on_resize(self):
+        self.call_after_refresh(self.render_usage)  # after layout: bar widths and the narrow layout depend on panel width
 
     def render_status(self):
         p = PALETTES[self.scheme]
