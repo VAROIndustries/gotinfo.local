@@ -25,6 +25,12 @@ async def main():
         for _ in range(len(gotclaude.ORDER)):
             await pilot.press("t")
         assert app.scheme == "phosphor"
+        shown = lambda: "API " in str(app.query_one("#side").render())
+        before = shown()
+        await pilot.press("a"); await pilot.pause(0.2)
+        assert shown() != before  # a toggles the API line
+        await pilot.press("a"); await pilot.pause(0.5)
+        assert shown() == before  # and toggles back, leaving the saved setting as it was
         app.save_screenshot("gotclaude.svg", path=".")
     print("gotclaude ok")
 

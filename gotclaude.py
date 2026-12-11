@@ -12,7 +12,8 @@ Usage comes from api.anthropic.com/api/oauth/usage with Claude Code's own login
 
   python gotclaude.py [--theme phosphor|amber|ice|cyberpunk|2077]
 Keys: Enter/click a waiting session = raise its terminal (or open it on claude.ai/code if it has no local
-window), w = open the selected session on claude.ai/code, t = theme, r = refresh now, q = quit.
+window), w = open the selected session on claude.ai/code, t = theme, a = show/hide the API line (remembered),
+r = refresh now, q = quit.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ USAGE_EVERY = 120  # seconds; the endpoint is rate limited per account (shared w
 BACKOFF_MAX = 900  # 429s come with Retry-After: 0, so back off ourselves: 2, 4, 8, then 15 min
 SESSIONS_EVERY = 3
 CACHE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "gotinfo.local" / "usage.json"  # survives relaunches
+SETTINGS = CACHE.with_name("gotclaude.json")
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
@@ -75,6 +77,21 @@ def save_cache(usage: dict, at: float):
     try:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps({"usage": usage, "at": at}))
+    except OSError:
+        pass
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS.read_text())
+    except Exception:  # missing or corrupt: defaults
+        return {}
+
+
+def save_settings(s: dict):
+    try:
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS.write_text(json.dumps(s))
     except OSError:
         pass
 
@@ -223,7 +240,7 @@ DataTable { background: $background; }
 class GotClaude(App):
     CSS = CSS
     TITLE = "gotclaude"
-    BINDINGS = [Binding("t", "scheme", "Theme"), Binding("r", "refresh", "Refresh"), Binding("w", "web", "Open on web"), Binding("q", "quit", "Quit")]
+    BINDINGS = [Binding("t", "scheme", "Theme"), Binding("r", "refresh", "Refresh"), Binding("w", "web", "Open on web"), Binding("a", "toggle_api", "API line"), Binding("q", "quit", "Quit")]
 
     def __init__(self, scheme: str = "phosphor"):
         super().__init__()
@@ -234,6 +251,7 @@ class GotClaude(App):
         self.delay = 0.0  # current 429 backoff; 0 = none
         self.next_fetch = 0.0
         self.api: float | str | None = None
+        self.settings = load_settings()
         self.sessions: dict[str, dict] = {}
 
     def compose(self) -> ComposeResult:
@@ -265,6 +283,13 @@ class GotClaude(App):
         self.theme = f"gothack-{self.scheme}"
         self.render_usage()
 
+    def action_toggle_api(self):
+        self.settings["hide_api"] = not self.settings.get("hide_api")
+        save_settings(self.settings)
+        self.render_usage()
+        if not self.settings["hide_api"]:
+            self.refresh_data(False)  # fill the line back in without spending a usage call
+
     def action_refresh(self):
         self.refresh_data(True)
 
@@ -285,7 +310,7 @@ class GotClaude(App):
             self.next_fetch = time.time() + (self.delay or USAGE_EVERY)
             if limited:
                 err = f"usage rate limited, retry in {fmt_dur(self.delay)}"
-        key = admin_key()
+        key = None if self.settings.get("hide_api") else admin_key()  # hidden: skip the Admin API call too
         try:
             api = (key_problem(key) or fetch_api_cost(key, datetime.now(timezone.utc))) if key else None
         except urllib.error.HTTPError as e:  # the body says why (e.g. 403: key's account lacks cost permission)
@@ -323,7 +348,8 @@ class GotClaude(App):
             side.append("[bold]USAGE CREDITS[/]  off")
         api = ("[dim]set ANTHROPIC_ADMIN_KEY[/]" if self.api is None
                else f"[{p['bad']}]{self.api}[/]" if isinstance(self.api, str) else f"${self.api:,.2f} this month")
-        side.append(f"[bold]API[/]            {api}")
+        if not self.settings.get("hide_api"):
+            side.append(f"[bold]API[/]            {api}")
         rows = (d.get("seven_day_breakdown") or {}).get("rows") or []
         if rows:
             side.append("")
