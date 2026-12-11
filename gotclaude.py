@@ -37,8 +37,10 @@ from gothack import ORDER, PALETTES, make_theme
 CLAUDE_DIR = Path.home() / ".claude"
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 COST_URL = "https://api.anthropic.com/v1/organizations/cost_report"
-USAGE_EVERY = 60   # seconds; the endpoint is rate limited, and the numbers move slowly
+USAGE_EVERY = 120  # seconds; the endpoint is rate limited per account (shared with every launch), numbers move slowly
+BACKOFF_MAX = 900  # 429s come with Retry-After: 0, so back off ourselves: 2, 4, 8, then 15 min
 SESSIONS_EVERY = 3
+CACHE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "gotinfo.local" / "usage.json"  # survives relaunches
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
@@ -54,6 +56,32 @@ def fetch_usage() -> dict:
     d = _get(USAGE_URL, {"Authorization": f"Bearer {tok['accessToken']}", "anthropic-beta": "oauth-2025-04-20"})
     d["_plan"] = f"{tok.get('subscriptionType', '?')} / {tok.get('rateLimitTier', '?')}"
     return d
+
+
+def next_delay(backoff: float, rate_limited: bool) -> float:
+    """Backoff after a usage fetch: 0 on success, else doubles from 2 min up to BACKOFF_MAX."""
+    return min(max(backoff * 2, USAGE_EVERY), BACKOFF_MAX) if rate_limited else 0
+
+
+def load_cache() -> tuple[dict | None, float]:
+    try:
+        c = json.loads(CACHE.read_text())
+        return c["usage"], c["at"]
+    except Exception:  # missing or corrupt cache just means fetch now
+        return None, 0.0
+
+
+def save_cache(usage: dict, at: float):
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE.write_text(json.dumps({"usage": usage, "at": at}))
+    except OSError:
+        pass
+
+
+def key_problem(key: str) -> str | None:
+    """Only Admin keys (sk-ant-admin...) can read the cost report; service and API keys get a bare 403."""
+    return None if key.startswith("sk-ant-admin") else f"{key[:11]}... is not an Admin key (needs sk-ant-admin01-...)"
 
 
 def admin_key() -> str | None:
@@ -203,6 +231,8 @@ class GotClaude(App):
         self.usage: dict | None = None
         self.usage_err = ""
         self.usage_at = 0.0
+        self.delay = 0.0  # current 429 backoff; 0 = none
+        self.next_fetch = 0.0
         self.api: float | str | None = None
         self.sessions: dict[str, dict] = {}
 
@@ -223,25 +253,41 @@ class GotClaude(App):
         t = self.query_one("#waiting", DataTable)
         t.border_title = "WAITING ON YOU"
         t.add_columns("WAITING", "SESSION", "STATUS", "KIND", "DIRECTORY")
-        self.action_refresh()
-        self.set_interval(USAGE_EVERY, self.action_refresh)
+        self.usage, self.usage_at = load_cache()
+        self.next_fetch = self.usage_at + USAGE_EVERY  # a fresh cache means no usage call on launch
         self.set_interval(SESSIONS_EVERY, self.tick)
+        self.set_interval(15, lambda: time.time() >= self.next_fetch and self.refresh_data(True))
         self.tick()
+        self.refresh_data(time.time() >= self.next_fetch)
 
     def action_scheme(self):
         self.scheme = ORDER[(ORDER.index(self.scheme) + 1) % len(ORDER)]
         self.theme = f"gothack-{self.scheme}"
         self.render_usage()
 
-    @work(thread=True, exclusive=True)
     def action_refresh(self):
-        try:
-            usage, err = fetch_usage(), ""
-        except Exception as e:  # expired token, offline, endpoint change: keep last numbers, show why
-            usage, err = self.usage, f"usage fetch failed: {e}"
+        self.refresh_data(True)
+
+    @work(thread=True, exclusive=True)
+    def refresh_data(self, usage_too: bool):
+        usage, at, err = self.usage, self.usage_at, self.usage_err
+        if usage_too:
+            limited = False
+            try:
+                usage, at, err = fetch_usage(), time.time(), ""
+                save_cache(usage, at)
+            except urllib.error.HTTPError as e:  # expired token, endpoint change: keep last numbers, show why
+                limited = e.code == 429
+                err = f"usage fetch failed: HTTP {e.code} {e.reason}"
+            except Exception as e:  # offline
+                err = f"usage fetch failed: {e}"
+            self.delay = next_delay(self.delay, limited)
+            self.next_fetch = time.time() + (self.delay or USAGE_EVERY)
+            if limited:
+                err = f"usage rate limited, retry in {fmt_dur(self.delay)}"
         key = admin_key()
         try:
-            api = fetch_api_cost(key, datetime.now(timezone.utc)) if key else None
+            api = (key_problem(key) or fetch_api_cost(key, datetime.now(timezone.utc))) if key else None
         except urllib.error.HTTPError as e:  # the body says why (e.g. 403: key's account lacks cost permission)
             try:
                 api = f"HTTP {e.code}: {json.load(e)['error']['message']}"
@@ -249,12 +295,10 @@ class GotClaude(App):
                 api = f"HTTP {e.code}"
         except Exception as e:
             api = f"failed: {e}"
-        self.call_from_thread(self._set_usage, usage, err, api)
+        self.call_from_thread(self._set_usage, usage, at, err, api)
 
-    def _set_usage(self, usage, err, api):
-        self.usage, self.usage_err, self.api = usage, err, api
-        if not err:
-            self.usage_at = time.time()
+    def _set_usage(self, usage, at, err, api):
+        self.usage, self.usage_at, self.usage_err, self.api = usage, at, err, api
         self.render_usage()
 
     def color(self, pct: float) -> str:
@@ -347,6 +391,9 @@ def _selftest():
     assert fmt_dur(3725) == "1h 02m" and fmt_dur(65) == "1m 05s" and fmt_dur(90000) == "1d 1h"
     now = datetime(2026, 12, 10, 20, 40, tzinfo=timezone.utc)
     assert fmt_reset("2026-12-10T21:40:00+00:00", now) == "resets in 1h 00m"
+    assert next_delay(0, True) == 120 and next_delay(120, True) == 240 and next_delay(800, True) == 900
+    assert next_delay(480, False) == 0
+    assert key_problem("sk-ant-svc-xyz") and key_problem("sk-ant-api03-xyz") and not key_problem("sk-ant-admin01-xyz")
     print("gotclaude selftest ok")
 
 

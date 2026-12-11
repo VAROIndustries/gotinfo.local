@@ -9,9 +9,9 @@ async def main():
     async with app.run_test(size=(140, 40)) as pilot:
         for _ in range(30):  # live fetch runs in a worker thread
             await pilot.pause(0.5)
-            if app.usage or app.usage_err:
+            if app.usage:
                 break
-        assert app.usage and not app.usage_err, app.usage_err
+        assert app.usage, app.usage_err  # fresh fetch or the on-disk cache; a 429 alone is not a failure
         assert "5H SESSION" in str(app.query_one("#limits").render())
         assert app.query_one("#waiting").border_title.startswith("WAITING ON YOU")
         hits = []
