@@ -237,6 +237,11 @@ DataTable { background: $background; }
 """
 
 
+class Panel(Static):
+    def on_resize(self):  # the panel's own Resize carries its new size; the App's fires before layout
+        self.app.render_usage()
+
+
 class GotClaude(App):
     CSS = CSS
     TITLE = "gotclaude"
@@ -257,8 +262,8 @@ class GotClaude(App):
     def compose(self) -> ComposeResult:
         yield Static(id="status")
         with Grid():
-            yield Static(id="limits", classes="panel")
-            yield Static(id="side", classes="panel")
+            yield Panel(id="limits", classes="panel")
+            yield Panel(id="side", classes="panel")
             yield DataTable(id="waiting", classes="panel", cursor_type="row", zebra_stripes=True)
         yield Footer()
 
@@ -371,9 +376,6 @@ class GotClaude(App):
                                 f" [{p['dim']}]({r['percent_of_limit']}% of limit)[/]")
         self.query_one("#side", Static).update("\n".join(side))
         self.render_status()
-
-    def on_resize(self):
-        self.call_after_refresh(self.render_usage)  # after layout: bar widths and the narrow layout depend on panel width
 
     def render_status(self):
         p = PALETTES[self.scheme]

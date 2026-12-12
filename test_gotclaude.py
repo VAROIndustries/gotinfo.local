@@ -31,6 +31,10 @@ async def main():
         assert shown() != before  # a toggles the API line
         await pilot.press("a"); await pilot.pause(0.5)
         assert shown() == before  # and toggles back, leaving the saved setting as it was
+        await pilot.resize_terminal(60, 40); await pilot.pause(0.5)
+        assert "% used" in str(app.query_one("#limits").render())  # narrow: stacked, no wrapping
+        await pilot.resize_terminal(140, 40); await pilot.pause(0.5)
+        assert "% used" not in str(app.query_one("#limits").render())
         app.save_screenshot("gotclaude.svg", path=".")
     print("gotclaude ok")
 
