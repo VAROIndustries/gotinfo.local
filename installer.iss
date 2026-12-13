@@ -8,8 +8,9 @@
 AppId={{6F1C2B7E-4D0A-4E8B-9C35-7A2E51D0B9F4}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=VAROIndustries
-AppPublisherURL=https://github.com/VAROIndustries/gotinfo.local
+AppPublisher=VARO Industries
+AppPublisherURL=https://varo.industries/apps
+AppSupportURL=https://github.com/VAROIndustries/gotinfo.local
 DefaultDirName={autopf}\gotinfo.local
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -65,3 +66,5 @@ begin
     RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Path);
   end;
 end;
+
+#include "branding\varo-branding.iss"
