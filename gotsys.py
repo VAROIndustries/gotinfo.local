@@ -23,8 +23,8 @@ from textual.containers import Grid, Vertical
 from textual.widgets import DataTable, Footer, Sparkline, Static
 
 import gpuwin
-from gotinfo import (GotInfo, Ledger, NetTrace, auto_elevate, fmt_bytes, fmt_rate, is_admin, load_prefs, pname, rates,
-                     save_prefs)
+from gotinfo import (PALETTES, SCHEMES, GotInfo, Ledger, NetTrace, auto_elevate, fmt_bytes, fmt_rate, is_admin,
+                     load_prefs, pname, rates, save_prefs, use_scheme)
 
 REFRESH = 1.0
 HISTORY = 120
@@ -238,6 +238,7 @@ class GotSys(App):
         Binding("s", "sort", "Sort"),
         Binding("v", "view", "Processes/Network/Graphs"),
         Binding("k", "cores", "Per-core"),
+        Binding("t", "scheme", "Theme"),
         Binding("A", "always_admin", "Always admin"),
         Binding("q", "quit", "Quit"),
     ]
@@ -265,6 +266,7 @@ class GotSys(App):
         self.net_tot: dict = {}
         self.prefs = load_prefs("gotsys")
         self.show_cores = self.prefs.get("cores", False)
+        self.scheme = self.prefs.get("scheme") if self.prefs.get("scheme") in PALETTES else "default"
         self.ncpu = psutil.cpu_count() or 1
         self.prev_t = time.monotonic()
         self.disk_prev = psutil.disk_io_counters()
@@ -288,6 +290,7 @@ class GotSys(App):
         yield Footer()
 
     def on_mount(self):
+        use_scheme(self, self.scheme)
         self.query_one("#tprocs", DataTable).add_columns("PID", "Process", "CPU", "Mem", "I/O read/s", "I/O write/s", "Threads", "Handles")
         self.query_one("#tnet", DataTable).add_columns("PID", "Process", "↓/s", "↑/s", "↓ total", "↑ total", "Conns")
         self.query_one("#tnet").display = False
@@ -423,6 +426,13 @@ class GotSys(App):
         self.query_one("#cores").display = self.show_cores
         self.prefs["cores"] = self.show_cores
         save_prefs("gotsys", self.prefs)
+
+    def action_scheme(self):
+        self.scheme = SCHEMES[(SCHEMES.index(self.scheme) + 1) % len(SCHEMES)]
+        use_scheme(self, self.scheme)
+        self.prefs["scheme"] = self.scheme
+        save_prefs("gotsys", self.prefs)
+        self.notify(f"Theme: {self.scheme}", timeout=1.5)
 
     def action_always_admin(self):
         self.prefs["always_admin"] = not self.prefs.get("always_admin", False)

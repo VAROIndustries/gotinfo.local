@@ -10,7 +10,7 @@
 Usage comes from api.anthropic.com/api/oauth/usage with Claude Code's own login
 (~/.claude/.credentials.json). Claude Code refreshes that token; gotclaude only reads it.
 
-  python gotclaude.py [--theme phosphor|amber|ice|cyberpunk|2077]
+  python gotclaude.py [--theme phosphor|amber|ice|cyberpunk|2077|mcrn|unn|belter|proto]
 Keys: Enter/click a waiting session = raise its terminal (or open it on claude.ai/code if it has no local
 window), w = open the selected session on claude.ai/code, t = theme, a = show/hide the API line (remembered),
 r = refresh now, q = quit.

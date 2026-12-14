@@ -34,6 +34,7 @@ python gotinfo.py
 | `Enter` | Details for the selected process |
 | `s` | Cycle sort: ↓/s, ↑/s, ↓ total, ↑ total |
 | `c` | Hide/show closed ports |
+| `t` | Cycle theme: the default look, then every gothack theme (see below) |
 | `a` | Relaunch as admin |
 | `A` (Shift+A) | Always start as admin (toggle, remembered) |
 | `r` | Reset totals |
@@ -51,6 +52,7 @@ Every GPU gets its own graph, integrated (Intel/AMD) and discrete. `gpuwin.py` f
 | `v` | Cycle bottom panel: Processes, Network (per-process bytes need admin), none (graphs fill the screen) |
 | `s` | Cycle sort: CPU, Mem, I/O (Network: ↓/s, ↑/s, ↓ total, ↑ total) |
 | `k` | Show/hide per-core CPU |
+| `t` | Cycle theme: the default look, then every gothack theme (see below) |
 | `A` (Shift+A) | Always start as admin (for per-process network bytes) |
 | `q` | Quit |
 
@@ -63,14 +65,15 @@ Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test
 - **Data rain**: a column of falling hex that speeds up and slows down with your actual throughput
 - **System vitals**: the same CPU, RAM, per-GPU (iGPU and discrete, with NVIDIA temperature and power), disk read/write and network graphs as `gotsys`, across the top
 - Process details open as a **subject dossier**
+- **Expanse skins** (`mcrn`, `unn`, `belter`, `proto`): these four themes also turn the terminal into a ship console. Panels get thin round borders and ship wording (Ship status, Tactical, Comms // Tightbeam, Contact profile), the boot sequence becomes a reactor start-up, and the data rain slows to a star drift. The colours are an interpretation, set in `PALETTES` in `gotinfo.py`.
 
 | Key / flag | Action |
 |---|---|
-| `t` or click **Theme** | Cycle theme: phosphor green, amber, ice, cyberpunk, 2077 |
+| `t` or click **Theme** | Cycle theme: phosphor green, amber, ice, cyberpunk, 2077, mcrn, unn, belter, proto |
 | `v` | Hide/show the system vitals graphs |
 | any key | Skip the boot sequence |
 | `--no-boot` | Start without the boot sequence |
-| `--theme amber` | Start in a given theme (`phosphor`, `amber`, `ice`, `cyberpunk`, `2077`) |
+| `--theme amber` | Start in a given theme (`phosphor`, `amber`, `ice`, `cyberpunk`, `2077`, `mcrn`, `unn`, `belter`, `proto`) |
 
 All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `A`, `r`, `q`) work the same way. Test with `python gothack.py --selftest` and `python test_gothack.py`.
 

@@ -33,7 +33,14 @@ async def main():
             assert len(app.screen_stack) == depth, key
         for _ in range(len(gothack.ORDER)):
             await pilot.press("t")
+            await pilot.pause(0.1)
+            ship = "ship" in gothack.PALETTES[app.scheme]  # Expanse skins re-chrome the console; the rest must not
+            vitals = app.query_one("#vitals")
+            assert app.has_class("ship") == ship, app.scheme
+            assert (vitals.border_title == "SHIP STATUS") == ship, (app.scheme, vitals.border_title)
+            assert vitals.styles.border_top[0] == ("round" if ship else "heavy"), (app.scheme, vitals.styles.border_top)
         assert app.scheme == "phosphor"
+        assert {"mcrn", "unn", "belter", "proto"} <= set(gothack.ORDER)
         await pilot.press("v")
         assert not app.query_one("#vitals").display
         await pilot.press("v")
@@ -55,6 +62,25 @@ async def main():
         assert not app.query_one("#vitals").display
         assert app.query_one(gothack.TabbedContent).active == "ports"
     print("gothack restart ok")
+
+    # An Expanse skin boots as a ship console, and its chrome reaches the modal detail screen too.
+    app = gothack.GotHack(boot=True, scheme="mcrn")
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause(0.5)
+        boot = "\n".join(app.boot_lines())
+        assert "REACTOR START-UP" in boot and "MCRN" in boot and "DECRYPTING" not in boot, boot
+        await pilot.press("space")
+        await pilot.pause(1.0)
+        await pilot.press("2")
+        await pilot.press("enter")
+        await pilot.pause(1.0)
+        box = app.screen.query_one("#detail")
+        assert box.border_title.startswith("CONTACT PROFILE"), box.border_title
+        assert box.styles.border_top[0] == "round", box.styles.border_top
+        await pilot.press("escape")
+        await pilot.pause(1.2)
+        assert "MCRN // TACTICAL OPS" in str(app.query_one("#topbar").render())
+    print("gothack ship skin ok")
 
 asyncio.run(main())
 

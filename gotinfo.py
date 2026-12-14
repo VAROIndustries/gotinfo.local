@@ -24,6 +24,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
+from textual.theme import Theme
 from textual.widgets import DataTable, Footer, Sparkline, Static, TabbedContent, TabPane
 
 from netetw import Ledger, NetTrace
@@ -70,6 +71,44 @@ def save_prefs(app: str, prefs: dict):
         (PREFS_DIR / f"{app}.json").write_text(json.dumps(prefs))
     except OSError:
         pass
+
+
+# Colour themes shared by all four apps. gothack and gotclaude always wear one; gotinfo and gotsys start on
+# Textual's stock look ("default") and cycle into them with t.
+# A "ship" tag marks an Expanse skin: gothack also swaps its hacker wording and heavy boxes for a ship console.
+# The Expanse colours are an interpretation of each faction's screens, not sampled from the show: tune freely.
+PALETTES = {
+    "phosphor": dict(fg="#00ff41", dim="#008f11", hot="#d4ffd9", warn="#ffb000", bad="#ff2a2a", bg="#000000", panel="#001a06"),
+    "amber":    dict(fg="#ffb000", dim="#8a5a00", hot="#fff0c0", warn="#ff6a00", bad="#ff2a2a", bg="#0a0600", panel="#1a1000"),
+    "ice":      dict(fg="#00e5ff", dim="#00708a", hot="#e0fbff", warn="#ff00aa", bad="#ff2a2a", bg="#00060a", panel="#001820"),
+    "cyberpunk": dict(fg="#ff2a6d", dim="#05d9e8", hot="#d1f7ff", warn="#fcee0a", bad="#ff003c", bg="#01012b", panel="#120a3a"),
+    "2077":     dict(fg="#fcee0a", dim="#02d7f2", hot="#fffbc2", warn="#ff003c", bad="#ff2a6d", bg="#050505", panel="#1f1d00"),
+    "mcrn":     dict(fg="#ff6a2b", dim="#b5502f", hot="#ffe3d1", warn="#ffe14a", bad="#ff2e6c", bg="#0a0403", panel="#261009",
+                     ship="MCRN // TACTICAL OPS"),
+    "unn":      dict(fg="#8ebcf0", dim="#4a6f9e", hot="#ffffff", warn="#ffc247", bad="#ff4040", bg="#030a16", panel="#0e2038",
+                     ship="UNN // FLEET OPS"),
+    "belter":   dict(fg="#e0c46c", dim="#8f9a5b", hot="#fff5cf", warn="#ff8a1f", bad="#ff2d55", bg="#0c0b08", panel="#24211a",
+                     ship="OPA // DOCK CONTROL"),
+    "proto":    dict(fg="#2fb8ff", dim="#7a5cff", hot="#e6f7ff", warn="#ffb347", bad="#ff3d7f", bg="#02030c", panel="#0b1030",
+                     ship="PROTOGEN // RESEARCH"),
+}
+ORDER = list(PALETTES)
+STOCK = "textual-dark"
+SCHEMES = ["default"] + ORDER  # the gotinfo / gotsys cycle
+
+
+def make_theme(name: str) -> Theme:
+    p = PALETTES[name]
+    return Theme(name=f"gothack-{name}", primary=p["fg"], secondary=p["dim"], accent=p["fg"], foreground=p["fg"],
+                 background=p["bg"], surface=p["bg"], panel=p["panel"], success=p["fg"], warning=p["warn"],
+                 error=p["bad"], dark=True)
+
+
+def use_scheme(app: App, scheme: str):
+    """Point `app` at a palette theme; "default" (or an unknown name) is Textual's stock look."""
+    for name in PALETTES:  # re-registering only overwrites a dict entry
+        app.register_theme(make_theme(name))
+    app.theme = f"gothack-{scheme}" if scheme in PALETTES else STOCK
 
 
 def auto_elevate(app: str) -> bool:
@@ -235,6 +274,7 @@ class GotInfo(App):
         Binding("2", "tab('ports')", "Ports"),
         Binding("s", "sort", "Sort"),
         Binding("c", "closed", "Hide/show closed"),
+        Binding("t", "scheme", "Theme"),
         Binding("enter", "detail", "Details", show=True),
         Binding("a", "admin", "Run as admin", show=not is_admin()),
         Binding("A", "always_admin", "Always admin"),
@@ -250,6 +290,7 @@ class GotInfo(App):
         self.prefs = load_prefs(self.PREFS)
         self.sort = self.prefs.get("sort", 0)
         self.hide_closed = self.prefs.get("hide_closed", False)
+        self.scheme = self.prefs.get("scheme") if self.prefs.get("scheme") in PALETTES else "default"
         self.pid_tot, self.pid_rate, self.flow_tot, self.flow_rate = {}, {}, {}, {}
         self.port_prev, self.conns = {}, []
         self.prev_t = time.monotonic()
@@ -274,6 +315,7 @@ class GotInfo(App):
         yield Footer()
 
     def on_mount(self):
+        use_scheme(self, self.scheme)
         self.query_one("#tprocs", DataTable).add_columns("PID", "Process", "↓/s", "↑/s", "↓ total", "↑ total", "Conns")
         self.query_one("#tports", DataTable).add_columns("Proto", "Local", "State", "PID", "Process", "↓/s", "↑/s", "↓ total", "↑ total")
         self.tick()
@@ -294,10 +336,12 @@ class GotInfo(App):
         self.nic_prev = nic
         self.hist_down = self.hist_down[1:] + [down]
         self.hist_up = self.hist_up[1:] + [up]
+        pal = PALETTES.get(self.scheme)  # None on the stock look
+        c_down, c_up = (pal["fg"], pal["warn"]) if pal else ("green", "yellow")
         self.query_one("#hdr-down", Static).update(
-            f"[b green]↓ {fmt_bytes(down)}/s[/]   total {fmt_bytes(nic.bytes_recv - self.nic0.bytes_recv)}   peak {fmt_bytes(max(self.hist_down))}/s")
+            f"[b {c_down}]↓ {fmt_bytes(down)}/s[/]   total {fmt_bytes(nic.bytes_recv - self.nic0.bytes_recv)}   peak {fmt_bytes(max(self.hist_down))}/s")
         self.query_one("#hdr-up", Static).update(
-            f"[b yellow]↑ {fmt_bytes(up)}/s[/]   total {fmt_bytes(nic.bytes_sent - self.nic0.bytes_sent)}   peak {fmt_bytes(max(self.hist_up))}/s"
+            f"[b {c_up}]↑ {fmt_bytes(up)}/s[/]   total {fmt_bytes(nic.bytes_sent - self.nic0.bytes_sent)}   peak {fmt_bytes(max(self.hist_up))}/s"
             f"   [dim]({'per-process: ETW' if self.traced else 'NIC only'})[/]")
         self.query_one("#sp-down", Sparkline).data = self.hist_down
         self.query_one("#sp-up", Sparkline).data = self.hist_up
@@ -396,6 +440,12 @@ class GotInfo(App):
         self.notify(f"Closed ports {'hidden' if self.hide_closed else 'shown'}", timeout=1.5)
         self.fill_ports(REFRESH)
 
+    def action_scheme(self):
+        self.scheme = SCHEMES[(SCHEMES.index(self.scheme) + 1) % len(SCHEMES)]
+        use_scheme(self, self.scheme)
+        self.remember(scheme=self.scheme)
+        self.notify(f"Theme: {self.scheme}", timeout=1.5)
+
     def action_detail(self):
         tc = self.query_one(TabbedContent)
         t = self.query_one(f"#t{tc.active}", DataTable)
@@ -440,6 +490,10 @@ def _selftest():
     flows = {(9, "TCP", 443, "1.1.1.1", 5000): (10, 1), (9, "TCP", 443, "2.2.2.2", 6000): (5, 2), (8, "UDP", 53, "x", 1): (1, 1)}
     assert by_port(flows) == {("TCP", 443, 9): (15, 3), ("UDP", 53, 8): (1, 1)}
     assert fmt_bytes(512) == "512 B" and fmt_bytes(1536) == "1.5 K" and fmt_rate(0.5) == ""
+    for name, p in PALETTES.items():  # every palette: seven "#rrggbb" colours, and it builds a Textual theme
+        for k in ("fg", "dim", "hot", "warn", "bad", "bg", "panel"):
+            assert len(p[k]) == 7 and p[k][0] == "#" and int(p[k][1:], 16) >= 0, (name, k)
+        assert make_theme(name).name == f"gothack-{name}"
     print("gotinfo selftest ok")
 
 

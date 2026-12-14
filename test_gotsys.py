@@ -42,6 +42,14 @@ async def main():
         await pilot.press("v")  # -> back to processes
         await pilot.pause(0.5)
         assert app.query_one("#tprocs").display and app.query_one("#sp-cpu").size.height == h0
+        # t: stock look -> every palette -> back to stock; the pick is saved
+        assert (app.scheme, app.theme) == ("default", "textual-dark")
+        await pilot.press("t")
+        assert (app.scheme, app.theme) == ("phosphor", "gothack-phosphor")
+        assert gotinfo.load_prefs("gotsys")["scheme"] == "phosphor"
+        for _ in range(len(gotinfo.SCHEMES) - 1):
+            await pilot.press("t")
+        assert (app.scheme, app.theme) == ("default", "textual-dark")
         if len(sys.argv) > 1:
             app.save_screenshot(filename=sys.argv[1])
         print(f"smoke ok: {t.row_count} procs, tick {ms:.0f} ms, gpu={app.gpu.latest or app.gpu.error}")

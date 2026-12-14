@@ -32,6 +32,21 @@ async def main():
             await pilot.press("enter")  # Enter on a flow row must close, not stack another detail
             await pilot.pause(0.3)
             assert len(app.screen_stack) == depth, (open_key, len(app.screen_stack))
+        # t: stock look -> every palette -> back to stock; the pick is saved
+        assert (app.scheme, app.theme) == ("default", "textual-dark")
+        await pilot.press("t")
+        assert (app.scheme, app.theme) == ("phosphor", "gothack-phosphor")
+        assert gotinfo.load_prefs("gotinfo")["scheme"] == "phosphor"
+        for _ in range(len(gotinfo.SCHEMES) - 1):
+            await pilot.press("t")
+        assert (app.scheme, app.theme) == ("default", "textual-dark")
         print(f"smoke ok: {procs.row_count} procs, {ports.row_count} ports, traced={app.traced}")
+
+    gotinfo.save_prefs("gotinfo", {"scheme": "mcrn"})  # a saved theme is applied at launch
+    app = gotinfo.GotInfo()
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.5)
+        assert (app.scheme, app.theme) == ("mcrn", "gothack-mcrn")
+    print("gotinfo theme ok")
 
 asyncio.run(main())

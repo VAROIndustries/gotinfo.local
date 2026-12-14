@@ -8,8 +8,11 @@ GPU / disk / network graphs across the top.
 
   python gothack.py              boot sequence, then the terminal
   python gothack.py --no-boot    straight in
-  python gothack.py --theme amber|ice|cyberpunk|2077|phosphor
+  python gothack.py --theme amber|ice|cyberpunk|2077|phosphor|mcrn|unn|belter|proto
 Keys: same as gotinfo (1/2/s/c/Enter/a/r/q) plus t = cycle theme (or click Theme in the footer), v = hide/show vitals.
+
+mcrn, unn, belter and proto are Expanse skins: besides the colours they re-word the terminal as a ship
+console (SHIP table), round the panel borders and slow the rain column to a star drift.
 """
 from __future__ import annotations
 
@@ -28,7 +31,6 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import Screen
-from textual.theme import Theme
 from textual.widget import Widget
 from textual.widgets import DataTable, Footer, RichLog, Sparkline, Static, TabbedContent, TabPane
 
@@ -37,15 +39,26 @@ import gotsys
 import gpuwin
 from gotsys import GpuReader, _summary, fmt_pct, gpu_stats, pinned
 from gotinfo import GotInfo, DetailScreen, fmt_bytes, fmt_rate, is_admin, pname, proto_of, rdns
+from gotinfo import ORDER, PALETTES, make_theme, use_scheme  # noqa: F401  (gotclaude imports these from here)
 
-PALETTES = {
-    "phosphor": dict(fg="#00ff41", dim="#008f11", hot="#d4ffd9", warn="#ffb000", bad="#ff2a2a", bg="#000000", panel="#001a06"),
-    "amber":    dict(fg="#ffb000", dim="#8a5a00", hot="#fff0c0", warn="#ff6a00", bad="#ff2a2a", bg="#0a0600", panel="#1a1000"),
-    "ice":      dict(fg="#00e5ff", dim="#00708a", hot="#e0fbff", warn="#ff00aa", bad="#ff2a2a", bg="#00060a", panel="#001820"),
-    "cyberpunk": dict(fg="#ff2a6d", dim="#05d9e8", hot="#d1f7ff", warn="#fcee0a", bad="#ff003c", bg="#01012b", panel="#120a3a"),
-    "2077":     dict(fg="#fcee0a", dim="#02d7f2", hot="#fffbc2", warn="#ff003c", bad="#ff2a6d", bg="#050505", panel="#1f1d00"),
+# Ship-console wording for the Expanse skins (palettes with a "ship" tag). Keys are the hacker-theme
+# strings they replace; GotHack.w() does the lookup, so a string missing here simply stays as it is.
+SHIP = {
+    "SYSTEM VITALS": "SHIP STATUS", "◎ TARGET LOCK": "◇ TACTICAL", "INTERCEPT LOG": "COMMS // TIGHTBEAM",
+    "SUBJECT DOSSIER": "CONTACT PROFILE",
+    "NODE": "VESSEL", "PRIV": "CLEARANCE", "ROOT": "COMMAND", "USER": "CREW",
+    "ETW HOOKED": "SENSORS ACTIVE", "ETW OFFLINE": "SENSORS PASSIVE",
+    "NO TARGET. SCANNING...": "NO CONTACT. SCANNING...", "TOP TALKER": "PRIMARY CONTACT",
+    "SOCKET TABLE ACQUIRED": "CHANNELS ACQUIRED",
+    # boot sequence
+    "ESTABLISHING SECURE SHELL": "REACTOR START-UP", "OK": "NOMINAL", "ENUMERATING INTERFACES": "COMMS ARRAYS",
+    "CPU CORES": "FLIGHT COMPUTER CORES", "PHYSICAL MEMORY": "CORE MEMORY", "GPU ADAPTERS": "GRAPHICS CORES",
+    "PRIVILEGE LEVEL": "CLEARANCE LEVEL", "USER (RESTRICTED)": "CREW (RESTRICTED)",
+    "KERNEL ETW HOOK": "PACKET SENSORS", "ATTACHED": "ONLINE", "DENIED": "OFFLINE",
+    "SOCKET TABLE": "OPEN CHANNELS", "PROCESS TABLE": "ACTIVE SYSTEMS",
+    "DECRYPTING": "DRIVE SPIN-UP", "ACCESS GRANTED": "ALL SYSTEMS NOMINAL",
 }
-ORDER = list(PALETTES)
+SHIP_LOGO = "\n".join(("─" * 56, "", "G   O   T   I   N   F   O".center(56).rstrip(), "", "─" * 56))  # thin, wide-set type
 
 LOGO = r"""
  ██████╗  ██████╗ ████████╗██╗███╗   ██╗███████╗ ██████╗
@@ -60,13 +73,6 @@ RESTART_EVERY = 20 * 60  # seconds; long runs bloat (ledger, closed-port rows, c
 
 GLYPHS = "0123456789ABCDEF"
 GLITCH = "▓▒░#%&@$"
-
-
-def make_theme(name: str) -> Theme:
-    p = PALETTES[name]
-    return Theme(name=f"gothack-{name}", primary=p["fg"], secondary=p["dim"], accent=p["fg"], foreground=p["fg"],
-                 background=p["bg"], surface=p["bg"], panel=p["panel"], success=p["fg"], warning=p["warn"],
-                 error=p["bad"], dark=True)
 
 
 def local_ip() -> str:
@@ -111,7 +117,10 @@ def glitch(s: str, rng=random) -> str:
 # ── widgets ──────────────────────────────────────────────────────────────────
 
 class Rain(Widget):
-    """Falling hex columns. Speed tracks live NIC throughput (app.rain_rate)."""
+    """Falling hex columns. Speed tracks live NIC throughput (app.rain_rate).
+
+    On an Expanse skin the same columns draw as a slow star drift: one mote per column, no hex trail.
+    """
 
     def on_mount(self):
         self.heads, self.trails, self.cells = [], [], []
@@ -128,6 +137,8 @@ class Rain(Widget):
             return
         h = len(self.cells)
         p = rain_speed(getattr(self.app, "rain_rate", 0.0))
+        if self.app.ship:
+            p *= 0.3  # stars drift, they don't pour
         for x in range(len(self.heads)):
             if random.random() < p:
                 self.heads[x] += 1
@@ -143,11 +154,19 @@ class Rain(Widget):
 
     def render(self):
         pal = PALETTES[self.app.scheme]
+        ship = self.app.ship
         out = Text(no_wrap=True, overflow="crop")
         for y, row in enumerate(self.cells):
             for x, ch in enumerate(row):
                 d = self.heads[x] - y
-                if d == 0:
+                if ship:
+                    if d == 0:
+                        out.append("+" if x % 4 == 0 else "·", style=f"bold {pal['hot']}")
+                    elif d == 1:
+                        out.append("·", style=pal["dim"])  # one-cell wake, so the drift reads as motion
+                    else:
+                        out.append(" ")
+                elif d == 0:
                     out.append(ch, style=f"bold {pal['hot']}")
                 elif 0 < d < self.trails[x]:
                     out.append(ch, style=pal["fg"] if d < self.trails[x] // 2 else pal["dim"])
@@ -187,7 +206,8 @@ class BootScreen(Screen):
         pal = PALETTES[self.app.scheme]
         body = "\n".join(self.lines[: self.shown])
         if self.done_at is not None and int(time.monotonic() * 4) % 2 == 0:
-            body += f"\n\n[reverse bold {pal['fg']}]  ▓▓  ACCESS GRANTED  ▓▓  [/]"
+            edge = "" if self.app.ship else "▓▓"
+            body += f"\n\n[reverse bold {pal['fg']}]  {edge}  {self.app.w('ACCESS GRANTED')}  {edge}  [/]"
         elif self.shown < len(self.lines):
             body += " █"
         self.query_one("#boot", Static).update(body)
@@ -206,7 +226,7 @@ class HackDetail(DetailScreen):
     def on_mount(self, event):
         event.prevent_default()  # replaces DetailScreen.on_mount (Textual would otherwise run both)
         box = self.query_one("#detail")
-        box.border_title = f"SUBJECT DOSSIER // PID {self.pid}"
+        box.border_title = f"{self.app.w('SUBJECT DOSSIER')} // PID {self.pid}"  # t is inert under a modal: no re-title needed
         box.border_subtitle = "ESC TO CLOSE"
         self.query_one("#dflows", DataTable).add_columns(
             "PROTO", "LOCAL", "REMOTE", "HOST", "STATE", "▼/S", "▲/S", "▼ Σ", "▲ Σ")
@@ -261,6 +281,12 @@ DetailScreen { align: center middle; background: $background 70%; }
           border-subtitle-color: $secondary; background: $background; padding: 0 1; }
 #dinfo { height: auto; color: $foreground; }
 Toast { background: $panel; color: $foreground; border-left: tall $primary; }
+/* Expanse skins: the app carries class "ship". Thin round panels, a quiet top bar, open star gutter. */
+.ship #topbar { background: $panel; color: $foreground; }
+.ship #vitals, .ship #intercept { border: round $secondary; }
+.ship #target { border: round $warning; }
+.ship #detail { border: round $primary; }
+.ship #rain { border-left: none; }
 """
 
 
@@ -268,7 +294,7 @@ class GotHack(GotInfo):
     TITLE = "gothack"
     PREFS = "gothack"
     CSS = CSS
-    BINDINGS = GotInfo.BINDINGS + [Binding("t", "scheme", "Theme"), Binding("v", "vitals", "Vitals")]
+    BINDINGS = GotInfo.BINDINGS + [Binding("v", "vitals", "Vitals")]  # t = Theme comes from GotInfo
 
     def __init__(self, boot: bool = True, scheme: str = "phosphor", prefs: dict | None = None):
         super().__init__()
@@ -298,12 +324,36 @@ class GotHack(GotInfo):
         self.disk_prev = psutil.disk_io_counters()
         psutil.cpu_percent()  # prime: the first call always returns 0
 
+    # ── skin ──
+    @property
+    def ship(self) -> str:
+        """The current Expanse skin's console tag ("MCRN // TACTICAL OPS"); "" on the hacker themes."""
+        return PALETTES[self.scheme].get("ship", "")
+
+    def w(self, s: str) -> str:
+        """A label in the current skin's wording."""
+        return SHIP.get(s, s) if self.ship else s
+
+    def banner(self) -> str:
+        why = (self.trace.error or "not elevated").upper()
+        if self.ship:
+            return f"⚠ CREW CLEARANCE — PER-PROCESS SENSORS OFFLINE ({why}). PRESS \\[A] FOR COMMAND CLEARANCE"
+        return f"⚠ RESTRICTED ACCESS — PER-PROCESS TELEMETRY OFFLINE ({why}). PRESS \\[A] TO ESCALATE PRIVILEGES"
+
+    def apply_skin(self):
+        """Colours, plus the chrome that differs per skin: the "ship" CSS class, panel titles and the banner."""
+        use_scheme(self, self.scheme)
+        self.set_class(bool(self.ship), "ship")
+        self.query_one("#vitals").border_title = self.w("SYSTEM VITALS")
+        self.query_one("#target").border_title = self.w("◎ TARGET LOCK")
+        self.query_one("#intercept").border_title = self.w("INTERCEPT LOG")
+        for b in self.query("#banner"):
+            b.update(self.banner())
+
     def compose(self) -> ComposeResult:
         yield Static(id="topbar")
         if not self.traced:
-            why = (self.trace.error or "not elevated").upper()
-            yield Static(f"⚠ RESTRICTED ACCESS — PER-PROCESS TELEMETRY OFFLINE ({why}). PRESS \\[A] TO ESCALATE PRIVILEGES",
-                         id="banner")
+            yield Static(self.banner(), id="banner")
         with Grid(id="vitals"):
             for k in self.vitals:
                 # Net cells keep gotinfo's ids (hdr-down/sp-down...) so GotInfo.tick still finds them.
@@ -326,13 +376,8 @@ class GotHack(GotInfo):
 
     def on_mount(self, event):
         event.prevent_default()  # replaces GotInfo.on_mount (Textual would otherwise run both)
-        for name in PALETTES:
-            self.register_theme(make_theme(name))
-        self.theme = f"gothack-{self.scheme}"
-        self.query_one("#vitals").border_title = "SYSTEM VITALS"
+        self.apply_skin()
         self.query_one("#vitals").styles.grid_size_columns = (len(self.vitals) + 1) // 2
-        self.query_one("#target").border_title = "◎ TARGET LOCK"
-        self.query_one("#intercept").border_title = "INTERCEPT LOG"
         self.query_one("#tprocs", DataTable).add_columns("PID", "PROCESS", "▼/S", "▲/S", "▼ Σ", "▲ Σ", "LINKS")
         self.query_one("#tports", DataTable).add_columns("PROTO", "LOCAL", "STATE", "PID", "PROCESS", "▼/S", "▲/S", "▼ Σ", "▲ Σ")
         self.query_one("#vitals").display = self.prefs.get("vitals", True)
@@ -346,17 +391,18 @@ class GotHack(GotInfo):
 
     # ── boot ──
     def boot_lines(self) -> list[str]:
-        pal = PALETTES[self.scheme]
+        pal, w = PALETTES[self.scheme], self.w
         ok, bad = f"[bold {pal['fg']}]", f"[bold {pal['bad']}]"
 
         def row(label, value, good=True):
+            label = w(label)
             return f"> {label} {'.' * max(2, 38 - len(label))} {ok if good else bad}{value}[/]"
 
         nics = [(n, a.address) for n, addrs in psutil.net_if_addrs().items() for a in addrs
                 if a.family == socket.AF_INET and not a.address.startswith("127.")]
-        lines = [f"[bold {pal['fg']}]{LOGO}[/]", "",
-                 f"[{pal['dim']}]NETSEC TERMINAL // VARØ INDUSTRIES // {datetime.now():%Y-%m-%d %H:%M:%S}[/]", "",
-                 row("ESTABLISHING SECURE SHELL", "OK"),
+        lines = [f"[bold {pal['fg']}]{SHIP_LOGO if self.ship else LOGO}[/]", "",
+                 f"[{pal['dim']}]{self.ship or 'NETSEC TERMINAL'} // VARØ INDUSTRIES // {datetime.now():%Y-%m-%d %H:%M:%S}[/]", "",
+                 row("ESTABLISHING SECURE SHELL", w("OK")),
                  row("NODE", f"{self.host} ({platform.system().lower()}/{platform.machine().lower()})"),
                  row("ENUMERATING INTERFACES", f"{len(nics)} FOUND")]
         lines += [f">    [{pal['dim']}]{n[:22]:<22}[/] {ip}" for n, ip in nics[:6]]
@@ -365,13 +411,14 @@ class GotHack(GotInfo):
                   row("PHYSICAL MEMORY", f"{vm.total / 2**30:.1f} G"),
                   row("GPU ADAPTERS", f"{len(self.gpus)} FOUND", bool(self.gpus))]
         lines += [f">    [{pal['dim']}]{('iGPU' if g['integrated'] else g['vendor']):<22}[/] {g['name'][:40]}" for g in self.gpus]
-        lines += [row("PRIVILEGE LEVEL", "ROOT" if is_admin() else "USER (RESTRICTED)", is_admin()),
-                  row("KERNEL ETW HOOK", "ATTACHED" if self.traced else "DENIED", self.traced),
+        lines += [row("PRIVILEGE LEVEL", w("ROOT" if is_admin() else "USER (RESTRICTED)"), is_admin()),
+                  row("KERNEL ETW HOOK", w("ATTACHED" if self.traced else "DENIED"), self.traced),
                   row("SOCKET TABLE", f"{len(self.conns)} ENTRIES"),
                   row("PROCESS TABLE", f"{len(psutil.pids())} ENTRIES")]
+        full, empty = ("━", "─") if self.ship else ("█", "░")
         for pct in (12, 37, 61, 88, 100):
             n = pct * 24 // 100
-            lines.append(f"> DECRYPTING [{pal['fg']}]{'█' * n}{'░' * (24 - n)}[/] {pct:>3}%")
+            lines.append(f"> {w('DECRYPTING')} [{pal['fg']}]{full * n}{empty * (24 - n)}[/] {pct:>3}%")
         return lines
 
     # ── data ──
@@ -436,12 +483,16 @@ class GotHack(GotInfo):
     def update_topbar(self):
         self.blink = not self.blink
         up = int(time.monotonic() - self.t0)
-        title = "▓▒░ GOTINFO//NETSEC ░▒▓"
-        if random.random() < 0.12:
-            title = glitch(title)
-        mode = "ETW HOOKED" if self.traced else "ETW OFFLINE"
+        w = self.w
+        if self.ship:
+            title = f"GOTINFO // {self.ship}"  # a ship console doesn't glitch
+        else:
+            title = "▓▒░ GOTINFO//NETSEC ░▒▓"
+            if random.random() < 0.12:
+                title = glitch(title)
+        mode = w("ETW HOOKED" if self.traced else "ETW OFFLINE")
         self.query_one("#topbar", Static).update(
-            f"{title}   NODE {self.host}   {self.ip}   PRIV {'ROOT' if is_admin() else 'USER'}   {mode}   "
+            f"{title}   {w('NODE')} {self.host}   {self.ip}   {w('PRIV')} {w('ROOT' if is_admin() else 'USER')}   {mode}   "
             f"T+{up // 3600:02}:{up // 60 % 60:02}:{up % 60:02}   {'●' if self.blink else '○'} LIVE")
 
     def update_target(self):
@@ -453,12 +504,12 @@ class GotHack(GotInfo):
         live = {pid: r for pid, r in self.pid_rate.items() if r[0] + r[1] >= 1}
         if live:
             pid = max(live, key=lambda k: sum(live[k]))
-            mode = "TOP TALKER"
+            mode = self.w("TOP TALKER")
         elif nconn:
             pid = max(nconn, key=nconn.get)
             mode = "MOST LINKS" if not self.traced else "IDLE — MOST LINKS"
         else:
-            self.query_one("#target", Static).update(f"[{pal['dim']}]NO TARGET. SCANNING...[/]")
+            self.query_one("#target", Static).update(f"[{pal['dim']}]{self.w('NO TARGET. SCANNING...')}[/]")
             return
         rx, tx = self.pid_rate.get(pid, (0, 0))
         trx, ttx = self.pid_tot.get(pid, (0, 0))
@@ -485,7 +536,7 @@ class GotHack(GotInfo):
         stamp = f"[{pal['dim']}]{datetime.now():%H:%M:%S}[/]"
         if self.links is None:
             self.links = cur
-            log.write(f"{stamp} [b {pal['fg']}]SOCKET TABLE ACQUIRED — {len(cur)} LINKS[/]")
+            log.write(f"{stamp} [b {pal['fg']}]{self.w('SOCKET TABLE ACQUIRED')} — {len(cur)} LINKS[/]")
             for k in sorted(cur, key=lambda k: (k[3] == "", k[0]))[:12]:
                 log.write(self.link_line(stamp, "◆", k, by_key.get(k), pal["dim"]))
             return
@@ -522,7 +573,7 @@ class GotHack(GotInfo):
 
     def action_scheme(self):
         self.scheme = ORDER[(ORDER.index(self.scheme) + 1) % len(ORDER)]
-        self.theme = f"gothack-{self.scheme}"
+        self.apply_skin()
         self.remember(scheme=self.scheme)
         self.notify(f"Theme: {self.scheme}", timeout=1.5)
         self.tick()
@@ -550,6 +601,7 @@ class GotHack(GotInfo):
 
 def _selftest():
     assert LOGO.count("\n") == 5 and "[" not in LOGO  # 6 rows; no Rich markup characters
+    assert "[" not in SHIP_LOGO + "".join(SHIP.values())  # ship wording goes through Rich markup too
     assert diff_links({1, 2}, {2, 3}) == ([3], [1])
     assert rain_speed(0) == 0.15 and rain_speed(1e12) == 1.0 and 0.15 < rain_speed(1e6) < 1.0
     g = glitch("ABCDEF", random.Random(1))
