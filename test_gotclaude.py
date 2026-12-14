@@ -1,5 +1,11 @@
 """Headless smoke test for gotclaude: live usage fetch renders, waiting table fills, themes cycle. Run: python test_gotclaude.py"""
 import asyncio
+import tempfile
+from pathlib import Path
+
+import gotinfo
+
+gotinfo.PREFS_DIR = Path(tempfile.mkdtemp())  # never touch the real saved prefs
 import gotclaude
 
 

@@ -1,5 +1,11 @@
 """Headless smoke test for gothack: boot screen, vitals (real GPU readers), tables, dossier, schemes. Run: python test_gothack.py"""
 import asyncio
+import tempfile
+from pathlib import Path
+
+import gotinfo
+
+gotinfo.PREFS_DIR = Path(tempfile.mkdtemp())  # never touch the real saved prefs
 import gothack
 
 
@@ -51,3 +57,22 @@ async def main():
     print("gothack restart ok")
 
 asyncio.run(main())
+
+
+async def persisted():
+    """Theme/sort/vitals/always-admin survive a fresh launch via the prefs file."""
+    gotinfo.PREFS_DIR = Path(tempfile.mkdtemp())
+    app = gothack.GotHack(boot=False)
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause(0.3)
+        for key in ("t", "s", "v", "A"):
+            await pilot.press(key)
+    saved = gotinfo.load_prefs("gothack")
+    assert saved == {"scheme": "amber", "sort": 1, "vitals": False, "always_admin": True}, saved
+    app = gothack.GotHack(boot=False)
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause(0.3)
+        assert app.sort == 1 and not app.query_one("#vitals").display
+    print("gothack prefs ok")
+
+asyncio.run(persisted())

@@ -1,5 +1,11 @@
 """Headless smoke test: app boots, both tables fill, tab switch + detail open work. Run: python test_smoke.py"""
 import asyncio
+import tempfile
+from pathlib import Path
+
+import gotinfo
+
+gotinfo.PREFS_DIR = Path(tempfile.mkdtemp())  # never touch the real saved prefs
 import gotinfo
 
 

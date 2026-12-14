@@ -8,6 +8,7 @@ still get NIC totals and the open-port/connection list.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import shutil
 import socket
@@ -16,6 +17,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from pathlib import Path
 
 import psutil
 from textual.app import App, ComposeResult
@@ -49,6 +51,30 @@ def relaunch_as_admin() -> bool:
         exe, params = wt, f'-d "{cwd}" "{sys.executable}" {params}'
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, cwd, 1)
     return rc > 32
+
+
+# One JSON file per app; an elevated relaunch is the same user, so it reads the same file.
+PREFS_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "gotinfo.local"
+
+
+def load_prefs(app: str) -> dict:
+    try:
+        return json.loads((PREFS_DIR / f"{app}.json").read_text())
+    except Exception:  # missing or corrupt: defaults
+        return {}
+
+
+def save_prefs(app: str, prefs: dict):
+    try:
+        PREFS_DIR.mkdir(parents=True, exist_ok=True)
+        (PREFS_DIR / f"{app}.json").write_text(json.dumps(prefs))
+    except OSError:
+        pass
+
+
+def auto_elevate(app: str) -> bool:
+    """True if "always admin" is on and UAC accepted the relaunch (caller exits). Declined UAC: run unelevated."""
+    return not is_admin() and load_prefs(app).get("always_admin", False) and relaunch_as_admin()
 
 
 def fmt_bytes(n: float) -> str:
@@ -203,6 +229,7 @@ SORTS = ["↓/s", "↑/s", "↓ total", "↑ total"]
 class GotInfo(App):
     TITLE = "gotinfo.local"
     CSS = CSS
+    PREFS = "gotinfo"
     BINDINGS = [
         Binding("1", "tab('procs')", "Processes"),
         Binding("2", "tab('ports')", "Ports"),
@@ -210,6 +237,7 @@ class GotInfo(App):
         Binding("c", "closed", "Hide/show closed"),
         Binding("enter", "detail", "Details", show=True),
         Binding("a", "admin", "Run as admin", show=not is_admin()),
+        Binding("A", "always_admin", "Always admin"),
         Binding("r", "reset", "Reset totals"),
         Binding("q", "quit", "Quit"),
     ]
@@ -219,8 +247,9 @@ class GotInfo(App):
         self.ledger = Ledger()
         self.trace = NetTrace(self.ledger)
         self.traced = is_admin() and self.trace.start()
-        self.sort = 0
-        self.hide_closed = False
+        self.prefs = load_prefs(self.PREFS)
+        self.sort = self.prefs.get("sort", 0)
+        self.hide_closed = self.prefs.get("hide_closed", False)
         self.pid_tot, self.pid_rate, self.flow_tot, self.flow_rate = {}, {}, {}, {}
         self.port_prev, self.conns = {}, []
         self.prev_t = time.monotonic()
@@ -356,12 +385,14 @@ class GotInfo(App):
 
     def action_sort(self):
         self.sort = (self.sort + 1) % len(SORTS)
+        self.remember(sort=self.sort)
         self.notify(f"Sort: {SORTS[self.sort]}", timeout=1.5)
         self.fill_procs()
         self.fill_ports(REFRESH)
 
     def action_closed(self):
         self.hide_closed = not self.hide_closed
+        self.remember(hide_closed=self.hide_closed)
         self.notify(f"Closed ports {'hidden' if self.hide_closed else 'shown'}", timeout=1.5)
         self.fill_ports(REFRESH)
 
@@ -386,6 +417,14 @@ class GotInfo(App):
         else:
             self.notify("Elevation cancelled", severity="warning")
 
+    def remember(self, **kw):
+        self.prefs.update(kw)
+        save_prefs(self.PREFS, self.prefs)
+
+    def action_always_admin(self):
+        self.remember(always_admin=not self.prefs.get("always_admin", False))
+        self.notify(f"Start as admin: {'on' if self.prefs['always_admin'] else 'off'}", timeout=2)
+
     def action_reset(self):
         with self.ledger.lock:
             self.ledger.pids.clear()
@@ -409,6 +448,8 @@ def main():
         import netetw
         netetw._selftest()
         _selftest()
+        return
+    if auto_elevate(GotInfo.PREFS):
         return
     GotInfo().run()
 

@@ -35,8 +35,11 @@ python gotinfo.py
 | `s` | Cycle sort: ↓/s, ↑/s, ↓ total, ↑ total |
 | `c` | Hide/show closed ports |
 | `a` | Relaunch as admin |
+| `A` (Shift+A) | Always start as admin (toggle, remembered) |
 | `r` | Reset totals |
 | `q` | Quit |
+
+Settings you change (sort, hidden closed ports, themes, panels, always-admin) are saved per app in `%LOCALAPPDATA%\gotinfo.local\<app>.json` and restored on the next launch. With always-admin on, the app asks UAC at launch and reopens elevated in Windows Terminal. Declining UAC runs it without admin.
 
 ## gotsys: whole-system monitor
 `gotsys` (or `python gotsys.py`) shows 2-minute sparklines for CPU, RAM, each GPU, disk read/write and network down/up. It also shows a status line (uptime, swap, process count, battery) and a process table with CPU, private memory, I/O rate, threads and handles. No admin is needed: process stats come from one `NtQuerySystemInformation` call.
@@ -48,6 +51,7 @@ Every GPU gets its own graph, integrated (Intel/AMD) and discrete. `gpuwin.py` f
 | `v` | Cycle bottom panel: Processes, Network (per-process bytes need admin), none (graphs fill the screen) |
 | `s` | Cycle sort: CPU, Mem, I/O (Network: ↓/s, ↑/s, ↓ total, ↑ total) |
 | `k` | Show/hide per-core CPU |
+| `A` (Shift+A) | Always start as admin (for per-process network bytes) |
 | `q` | Quit |
 
 Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test with `python gotsys.py --selftest` and `python test_gotsys.py`.
@@ -68,7 +72,7 @@ Process I/O counts all I/O (disk, network, devices), as Windows reports it. Test
 | `--no-boot` | Start without the boot sequence |
 | `--theme amber` | Start in a given theme (`phosphor`, `amber`, `ice`, `cyberpunk`, `2077`) |
 
-All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `r`, `q`) work the same way. Test with `python gothack.py --selftest` and `python test_gothack.py`.
+All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `A`, `r`, `q`) work the same way. Test with `python gothack.py --selftest` and `python test_gothack.py`.
 
 ## gotclaude: Claude plan status
 `gotclaude` (or `python gotclaude.py`) shows your Claude plan status in the gothack terminal style. It reads Claude Code's login (`~/.claude/.credentials.json`) and polls the usage endpoint every 60 seconds:
@@ -78,7 +82,7 @@ All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `r`, `q`) work the 
 - **1W split**: share of the weekly window per surface (Claude Code, Chats, Cowork, and new ones as they appear)
 - **Waiting on you**: running Claude Code sessions that are idle, longest wait first. Click a row or press `Enter` to bring its terminal window to the front. A session with no local window (Claude Desktop, remote) opens on claude.ai/code instead.
 
-Keys: `w` open the selected session on claude.ai/code, `t` theme, `r` refresh now, `q` quit. `--theme amber` starts in a given theme. Test with `python gotclaude.py --selftest` and `python test_gotclaude.py`.
+Keys: `w` open the selected session on claude.ai/code, `t` theme, `r` refresh now, `q` quit. `--theme amber` starts in a given theme; otherwise the last theme you picked. Test with `python gotclaude.py --selftest` and `python test_gotclaude.py`.
 
 ## Test
 ```

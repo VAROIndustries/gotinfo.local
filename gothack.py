@@ -266,13 +266,14 @@ Toast { background: $panel; color: $foreground; border-left: tall $primary; }
 
 class GotHack(GotInfo):
     TITLE = "gothack"
+    PREFS = "gothack"
     CSS = CSS
     BINDINGS = GotInfo.BINDINGS + [Binding("t", "scheme", "Theme"), Binding("v", "vitals", "Vitals")]
 
     def __init__(self, boot: bool = True, scheme: str = "phosphor", prefs: dict | None = None):
         super().__init__()
         self.boot, self.scheme = boot, scheme if scheme in PALETTES else "phosphor"
-        self.prefs = prefs or {}
+        self.prefs.update(prefs or {})  # GotInfo loaded the saved prefs; a restart's live state wins
         self.sort = self.prefs.get("sort", 0)
         self.hide_closed = self.prefs.get("hide_closed", False)
         self.t0 = time.monotonic()
@@ -522,12 +523,14 @@ class GotHack(GotInfo):
     def action_scheme(self):
         self.scheme = ORDER[(ORDER.index(self.scheme) + 1) % len(ORDER)]
         self.theme = f"gothack-{self.scheme}"
+        self.remember(scheme=self.scheme)
         self.notify(f"Theme: {self.scheme}", timeout=1.5)
         self.tick()
 
     def action_vitals(self):
         v = self.query_one("#vitals")
         v.display = not v.display
+        self.remember(vitals=bool(v.display))
 
     def restart(self):
         """Exit with the current preferences; main() relaunches a fresh app with them."""
@@ -561,7 +564,9 @@ def main():
         gotinfo._selftest()
         _selftest()  # gotsys --selftest covers the GPU/proc readers
         return
-    scheme = "phosphor"
+    if gotinfo.auto_elevate(GotHack.PREFS):
+        return
+    scheme = gotinfo.load_prefs(GotHack.PREFS).get("scheme", "phosphor")
     if "--theme" in sys.argv:
         i = sys.argv.index("--theme")
         scheme = sys.argv[i + 1] if i + 1 < len(sys.argv) else scheme

@@ -33,6 +33,7 @@ from textual.binding import Binding
 from textual.containers import Grid
 from textual.widgets import DataTable, Footer, Static
 
+from gotinfo import load_prefs, save_prefs
 from gothack import ORDER, PALETTES, make_theme
 
 CLAUDE_DIR = Path.home() / ".claude"
@@ -42,7 +43,6 @@ USAGE_EVERY = 120  # seconds; the endpoint is rate limited per account (shared w
 BACKOFF_MAX = 900  # 429s come with Retry-After: 0, so back off ourselves: 2, 4, 8, then 15 min
 SESSIONS_EVERY = 3
 CACHE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "gotinfo.local" / "usage.json"  # survives relaunches
-SETTINGS = CACHE.with_name("gotclaude.json")
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
@@ -77,21 +77,6 @@ def save_cache(usage: dict, at: float):
     try:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps({"usage": usage, "at": at}))
-    except OSError:
-        pass
-
-
-def load_settings() -> dict:
-    try:
-        return json.loads(SETTINGS.read_text())
-    except Exception:  # missing or corrupt: defaults
-        return {}
-
-
-def save_settings(s: dict):
-    try:
-        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS.write_text(json.dumps(s))
     except OSError:
         pass
 
@@ -256,7 +241,7 @@ class GotClaude(App):
         self.delay = 0.0  # current 429 backoff; 0 = none
         self.next_fetch = 0.0
         self.api: float | str | None = None
-        self.settings = load_settings()
+        self.settings = load_prefs("gotclaude")
         self.sessions: dict[str, dict] = {}
 
     def compose(self) -> ComposeResult:
@@ -286,11 +271,13 @@ class GotClaude(App):
     def action_scheme(self):
         self.scheme = ORDER[(ORDER.index(self.scheme) + 1) % len(ORDER)]
         self.theme = f"gothack-{self.scheme}"
+        self.settings["scheme"] = self.scheme
+        save_prefs("gotclaude", self.settings)
         self.render_usage()
 
     def action_toggle_api(self):
         self.settings["hide_api"] = not self.settings.get("hide_api")
-        save_settings(self.settings)
+        save_prefs("gotclaude", self.settings)
         self.render_usage()
         if not self.settings["hide_api"]:
             self.refresh_data(False)  # fill the line back in without spending a usage call
@@ -446,7 +433,7 @@ def main():
         sys.exit(_focus_child(int(sys.argv[sys.argv.index("--focus") + 1])))
     if "--selftest" in sys.argv:
         return _selftest()
-    scheme = sys.argv[sys.argv.index("--theme") + 1] if "--theme" in sys.argv else "phosphor"
+    scheme = sys.argv[sys.argv.index("--theme") + 1] if "--theme" in sys.argv else load_prefs("gotclaude").get("scheme", "phosphor")
     GotClaude(scheme if scheme in PALETTES else "phosphor").run()
 
 

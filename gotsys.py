@@ -23,7 +23,8 @@ from textual.containers import Grid, Vertical
 from textual.widgets import DataTable, Footer, Sparkline, Static
 
 import gpuwin
-from gotinfo import GotInfo, Ledger, NetTrace, fmt_bytes, fmt_rate, is_admin, pname, rates
+from gotinfo import (GotInfo, Ledger, NetTrace, auto_elevate, fmt_bytes, fmt_rate, is_admin, load_prefs, pname, rates,
+                     save_prefs)
 
 REFRESH = 1.0
 HISTORY = 120
@@ -237,6 +238,7 @@ class GotSys(App):
         Binding("s", "sort", "Sort"),
         Binding("v", "view", "Processes/Network/Graphs"),
         Binding("k", "cores", "Per-core"),
+        Binding("A", "always_admin", "Always admin"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -261,7 +263,8 @@ class GotSys(App):
         # the ETW session a running gotinfo owns (same session name). Both in Network view: last one wins.
         self.traced = None
         self.net_tot: dict = {}
-        self.show_cores = False
+        self.prefs = load_prefs("gotsys")
+        self.show_cores = self.prefs.get("cores", False)
         self.ncpu = psutil.cpu_count() or 1
         self.prev_t = time.monotonic()
         self.disk_prev = psutil.disk_io_counters()
@@ -288,7 +291,7 @@ class GotSys(App):
         self.query_one("#tprocs", DataTable).add_columns("PID", "Process", "CPU", "Mem", "I/O read/s", "I/O write/s", "Threads", "Handles")
         self.query_one("#tnet", DataTable).add_columns("PID", "Process", "↓/s", "↑/s", "↓ total", "↑ total", "Conns")
         self.query_one("#tnet").display = False
-        self.query_one("#cores").display = False
+        self.query_one("#cores").display = self.show_cores
         self.query_one("#graphs").styles.grid_size_columns = (len(self.graphs) + 1) // 2
         self.tick()
         self.set_interval(REFRESH, self.tick)
@@ -418,7 +421,13 @@ class GotSys(App):
     def action_cores(self):
         self.show_cores = not self.show_cores
         self.query_one("#cores").display = self.show_cores
+        self.prefs["cores"] = self.show_cores
+        save_prefs("gotsys", self.prefs)
 
+    def action_always_admin(self):
+        self.prefs["always_admin"] = not self.prefs.get("always_admin", False)
+        save_prefs("gotsys", self.prefs)
+        self.notify(f"Start as admin: {'on' if self.prefs['always_admin'] else 'off'} (for network bytes)", timeout=2)
 
 
 def _selftest():
@@ -453,6 +462,8 @@ def _selftest():
 def main():
     if "--selftest" in sys.argv:
         _selftest()
+        return
+    if auto_elevate("gotsys"):
         return
     GotSys().run()
 

@@ -1,5 +1,11 @@
 """Headless smoke test for gotsys: boots, graphs move, table fills, keys work. Run: python test_gotsys.py"""
 import asyncio
+import tempfile
+from pathlib import Path
+
+import gotinfo
+
+gotinfo.PREFS_DIR = Path(tempfile.mkdtemp())  # never touch the real saved prefs
 import sys
 import time
 
