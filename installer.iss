@@ -1,6 +1,6 @@
 ; gotinfo.local installer (Inno Setup 6). Build with: python build.py
 #define AppName "gotinfo.local"
-#define AppVersion "1.4.0"
+#define AppVersion "1.4.1"
 #define AppExeName "gotinfo.exe"
 #define DistDir "dist\gotinfo"
 
