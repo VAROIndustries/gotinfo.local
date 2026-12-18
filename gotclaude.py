@@ -219,7 +219,10 @@ Grid { grid-size: 2; grid-columns: 3fr 2fr; grid-rows: auto 1fr; height: 1fr; }
 .panel { border: round $secondary; border-title-color: $foreground; padding: 0 1; height: auto; }
 #waiting { column-span: 2; height: 1fr; }
 DataTable { background: $background; }
+.stacked Grid { grid-size: 1; grid-columns: 1fr; grid-rows: auto auto 1fr; }
+.stacked #waiting { column-span: 1; overflow-x: hidden; }
 """
+STACK_BELOW = 80  # ponytail: app width where 3fr/2fr starts wrapping the side panel; one column below it
 
 
 class Panel(Static):
@@ -252,6 +255,9 @@ class GotClaude(App):
             yield DataTable(id="waiting", classes="panel", cursor_type="row", zebra_stripes=True)
         yield Footer()
 
+    def on_resize(self, event):  # flip the class; the panels' own Resize then re-renders at the new width
+        self.set_class(event.size.width < STACK_BELOW, "stacked")
+
     def on_mount(self):
         for name in ORDER:
             self.register_theme(make_theme(name))
@@ -260,7 +266,7 @@ class GotClaude(App):
         self.query_one("#side").border_title = "CREDITS / API / 1W SPLIT"
         t = self.query_one("#waiting", DataTable)
         t.border_title = "WAITING ON YOU"
-        t.add_columns("WAITING", "SESSION", "STATUS", "KIND", "DIRECTORY")
+        t.add_columns("WAITING", "STATUS", "SESSION", "KIND", "DIRECTORY")  # short columns first: narrow cuts the long ones
         self.usage, self.usage_at = load_cache()
         self.next_fetch = self.usage_at + USAGE_EVERY  # a fresh cache means no usage call on launch
         self.set_interval(SESSIONS_EVERY, self.tick)
@@ -395,7 +401,7 @@ class GotClaude(App):
         self.sessions = {s.get("sessionId", str(s["pid"])): s for s in rows}
         t.clear()
         for key, s in self.sessions.items():
-            t.add_row(fmt_dur(s["_wait"]), s.get("name", "?"), s.get("status", "?"), s.get("kind", ""), s.get("cwd", ""), key=key)
+            t.add_row(fmt_dur(s["_wait"]), s.get("status", "?"), s.get("name", "?"), s.get("kind", ""), s.get("cwd", ""), key=key)
         if keep in self.sessions:
             t.move_cursor(row=t.get_row_index(keep))
         t.border_title = f"WAITING ON YOU ({len(rows)})"

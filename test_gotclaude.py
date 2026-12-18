@@ -18,13 +18,13 @@ async def main():
             if app.usage:
                 break
         assert app.usage, app.usage_err  # fresh fetch or the on-disk cache; a 429 alone is not a failure
-        assert "5H SESSION" in str(app.query_one("#limits").render())
+        assert "1W ALL MODELS" in str(app.query_one("#limits").render())  # 5H SESSION is absent between sessions
         assert app.query_one("#waiting").border_title.startswith("WAITING ON YOU")
         hits = []
         gotclaude.focus_session = lambda s: hits.append(s["sessionId"]) or "window"  # don't steal focus in tests
         app.sessions = {"x": {"sessionId": "x", "pid": 1, "name": "fake", "status": "idle", "_wait": 5}}
         t = app.query_one("#waiting")
-        t.clear(); t.add_row("5s", "fake", "idle", "", "", key="x")
+        t.clear(); t.add_row("5s", "idle", "fake", "", "", key="x")
         t.focus(); await pilot.press("enter"); await pilot.pause(0.2)
         await pilot.click("#waiting", offset=(4, 2)); await pilot.pause(0.2)
         assert hits == ["x", "x"], hits
@@ -38,8 +38,11 @@ async def main():
         await pilot.press("a"); await pilot.pause(0.5)
         assert shown() == before  # and toggles back, leaving the saved setting as it was
         await pilot.resize_terminal(60, 40); await pilot.pause(0.5)
-        assert "% used" in str(app.query_one("#limits").render())  # narrow: stacked, no wrapping
+        assert app.has_class("stacked") and app.query_one("#side").region.x == app.query_one("#limits").region.x  # one column
+        await pilot.resize_terminal(40, 40); await pilot.pause(0.5)
+        assert "% used" in str(app.query_one("#limits").render())  # narrow: stacked rows, no wrapping
         await pilot.resize_terminal(140, 40); await pilot.pause(0.5)
+        assert not app.has_class("stacked")
         assert "% used" not in str(app.query_one("#limits").render())
         app.save_screenshot("gotclaude.svg", path=".")
     print("gotclaude ok")
