@@ -87,6 +87,15 @@ All of the `gotinfo` keys (`1`, `2`, `s`, `c`, `Enter`, `a`, `A`, `r`, `q`) work
 
 Keys: `w` open the selected session on claude.ai/code, `t` theme, `r` refresh now, `q` quit. `--theme amber` starts in a given theme; otherwise the last theme you picked. Test with `python gotclaude.py --selftest` and `python test_gotclaude.py`.
 
+## gotagents: multi-agent / LLM status
+`gotagents` (or `python gotagents.py`) shows all detected AI coding agents on one screen in the gothack terminal style, while keeping `gotclaude` available standalone:
+- **Claude**: plan limits, usage credits, 1W surface split, optional Anthropic Admin API spend (`ANTHROPIC_ADMIN_KEY`), and waiting Claude Code sessions
+- **Google // AGY**: Antigravity quotas via `agy usage --json` (Gemini + third-party model pools, 5-hour and weekly limits) and active/recent conversations via `agy conversations list`
+- **OpenAI // Codex**: ChatGPT/Codex plan windows (`~/.codex/auth.json` via `codex login`), optional OpenAI Admin API spend (`OPENAI_ADMIN_KEY`), and live Codex sessions
+- **Unified sessions table**: every detected agent's waiting/active sessions in one table. Click a row or press `Enter` to raise its terminal, open on the web, or resume an `agy` conversation.
+
+Only providers installed or configured on your machine are shown by default; press `p` to toggle all supported providers (with setup hints for any not yet configured). Keys: `t` theme, `r` refresh now, `w` open on web, `a` show/hide API spend lines, `p` all/detected providers, `q` quit. Test with `python gotagents.py --selftest` and `python test_gotagents.py`.
+
 ## Test
 ```
 python gotinfo.py --selftest
